@@ -15,50 +15,108 @@
 
 // LoRa end-device for test purposes
 
+/* Exemples:
+ - Par défaut (SF7, 868.1MHz, 23dBm, 255B, 41s)
+sudo ./phy_dev
+
+ - Personnalisé
+sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 102 --log test.csv
+*/
+
 use lora::{self, opcodes::*, *};
-use std::{thread, time};
-
 use rand::Rng;
+use std::{env, thread, time};
+use std::fs::OpenOptions;
+use std::io::Write;
+use chrono::Local;
 
-// Set spreading factor (SF7 - SF12)
-const SF: SpreadingFactor = SpreadingFactor::SF7;
+// Valeurs par défaut
+const DEFAULT_SF: u8 = 7;
+const DEFAULT_FREQ: u32 = 868100000;
+const DEFAULT_POWER: u8 = 23;
+const DEFAULT_PAYLOAD_LEN: usize = 255;
+const DEFAULT_WAIT_SECS: u64 = 41;
 
-// Set center frequency
-const FREQ: u32 = 868100000; // in Mhz! (868.1)
+/// Convertit un u8 (7–12) en enum SpreadingFactor
+fn sf_from_u8(val: u8) -> SpreadingFactor {
+    match val {
+        7  => SpreadingFactor::SF7,
+        8  => SpreadingFactor::SF8,
+        9  => SpreadingFactor::SF9,
+        10 => SpreadingFactor::SF10,
+        11 => SpreadingFactor::SF11,
+        12 => SpreadingFactor::SF12,
+        _  => panic!("SF doit etre entre 7 et 12"),
+    }
+}
 
-// Périodicité d'envoi en secondes
-const TX_PERIOD_SECS: u64 = 41; // respecte le duty cycle pour un paquet de 255 bytes
+/// Affiche l'aide
+fn print_usage() {
+    println!("Usage: phy_dev [OPTIONS]");
+    println!("  --sf <7-12>         Spreading Factor     (defaut: 7)");
+    println!("  --freq <Hz>         Frequence en Hz      (defaut: 868100000)");
+    println!("  --power <0-23>      Puissance TX en dBm  (defaut: 23)");
+    println!("  --payload <1-255>   Taille payload bytes (defaut: 255)");
+    println!("  --wait <secondes>   Attente entre TX     (defaut: 41)");
+    println!("  --log <fichier>     Fichier CSV de logs  (defaut: tx_log.csv)");
+    println!("  --help              Affiche cette aide");
+}
 
-// Taille max du payload aléatoire (en octets)
-const MAX_PAYLOAD_LEN: usize = 255;
+/// Parse les arguments de la ligne de commande
+fn parse_args() -> (u8, u32, u8, usize, u64, String) {
+    let args: Vec<String> = env::args().collect();
+    let mut sf = DEFAULT_SF;
+    let mut freq = DEFAULT_FREQ;
+    let mut power = DEFAULT_POWER;
+    let mut payload_len = DEFAULT_PAYLOAD_LEN;
+    let mut wait_secs = DEFAULT_WAIT_SECS;
+    let mut log_file = String::from("tx_log.csv");
 
-// Default test payload
-//const PAYLOAD: &str = "TEST MESSAGE";
-
-// List of addresses to emulate device variety
-//const ADDR_LST: [u64; 10] = [0x0, 0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9];
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sf"      => { i += 1; sf = args[i].parse().expect("SF invalide"); }
+            "--freq"    => { i += 1; freq = args[i].parse().expect("Freq invalide"); }
+            "--power"   => { i += 1; power = args[i].parse().expect("Power invalide"); }
+            "--payload" => { i += 1; payload_len = args[i].parse().expect("Payload invalide"); }
+            "--wait"    => { i += 1; wait_secs = args[i].parse().expect("Wait invalide"); }
+            "--log"     => { i += 1; log_file = args[i].clone(); }
+            "--help" | "-h" => { print_usage(); std::process::exit(0); }
+            _ => {
+                println!("Option inconnue: {}", args[i]);
+                print_usage();
+                std::process::exit(1);
+            }
+        }
+        i += 1;
+    }
+    (sf, freq, power, payload_len, wait_secs, log_file)
+}
 
 pub fn main() -> Result<(), lora::Error> {
+    let (sf_val, freq, power, payload_len, wait_secs, log_file) = parse_args();
+    let sf = sf_from_u8(sf_val);
+
     let mut lora = Lora::new(Configs {
-        sync_word: 0x12, // default sync word for non-LoRaWAN, private networks
-        frf: Frf { freq: FREQ },
+        sync_word: 0x12,
+        frf: Frf { freq },
         modem_config1: ModemConfig1 {
             bw: Bandwidth::KHz125,
             coding_rate: CodingRate::CR4_5,
             implicit_header_mode_on: false,
         },
         modem_config2: ModemConfig2 {
-            sf: SF,
+            sf,
             tx_continuous_mode: false,
             rx_payload_crc_on: true,
             symb_timeout_msb: 0,
         },
-        symb_timeout_lsb: match SF {
+        symb_timeout_lsb: match sf {
             SpreadingFactor::SF10 | SpreadingFactor::SF11 | SpreadingFactor::SF12 => 5,
             _ => 8,
         },
         modem_config3: ModemConfig3 {
-            low_data_rate_optimize: match SF {
+            low_data_rate_optimize: match sf {
                 SpreadingFactor::SF11 | SpreadingFactor::SF12 => true,
                 _ => false,
             },
@@ -68,98 +126,59 @@ pub fn main() -> Result<(), lora::Error> {
             lna_gain: LnaGain::G1,
             lna_boost_hf: true,
         },
-        max_payload: 128,
+        max_payload: 255,
     })?;
 
     lora.config_pa_ramp_time(PaRampTime::US50)?;
-
-    lora.config_power(23)?;
+    lora.config_power(power)?;
 
     println!(
-        "Send packets at {:#?} on {:.6} Mhz every {} s.",
-        SF,
-        (FREQ as f64) / 1000000.0, 
-        TX_PERIOD_SECS
+        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}s",
+        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_secs
     );
+    println!("Log: {}", log_file);
     println!("------------------");
+
+    // Ouvrir le fichier CSV (création ou ajout)
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_file)
+        .expect("Impossible d'ouvrir le fichier de log");
+
+    // Ecrire l'en-tête CSV si le fichier est vide
+    if file.metadata().map(|m| m.len() == 0).unwrap_or(true) {
+        writeln!(file,
+            "event,timestamp,pkt_count,sf,power_dbm,freq_hz,payload_len,payload_hex"
+        ).unwrap();
+    }
 
     let mut rng = rand::thread_rng();
     let mut pkt_count: u32 = 0;
 
     loop {
+        let payload: Vec<u8> = (0..payload_len).map(|_| rng.gen()).collect();
+        pkt_count += 1;
 
-        // Longueur aléatoire entre 0 et MAX_PAYLOAD_LEN octets
-        //let len: usize = rng.gen_range(0..=MAX_PAYLOAD_LEN);
+        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
+        let hex: String = payload.iter().map(|b| format!("{:02X}", b)).collect();
 
-        let len: usize = MAX_PAYLOAD_LEN;
-
-
-
-        // Payload rempli d'octets aléatoires
-        let payload: Vec<u8> = (0..len).map(|_| rng.gen()).collect();
-
-        /* style non fonctionnel en rust
-
-            let mut payload: Vec<u8> = Vec::new();  // tableau vide
-            for _ in 0..len {                       // répéter len fois
-            payload.push(rng.gen());            // ajouter un octet aléatoire
-            }
-
-
-            équivalent en c
-
-            #include <stdlib.h>
-            #include <stdint.h>
-            #include <time.h>
-
-            // Initialiser le générateur (à faire une seule fois)
-            srand(time(NULL));
-
-            // Longueur aléatoire entre 0 et 5
-            int len = rand() % 6;
-
-            // Allouer le tableau
-            uint8_t payload[len];
-
-            // Remplir avec des octets aléatoires (0–255)
-            for (int i = 0; i < len; i++) {
-            payload[i] = rand() % 256;
-            }
-        
-        */
-
-
-        //compteur de nb de paquet
-         pkt_count += 1;
         println!(
-            "[pkt #{}] send {} byte(s): {:02X?}",
-            pkt_count, len, payload
+            "[pkt #{}] {} | {}B : {:02X?}{}",
+            pkt_count,
+            timestamp,
+            payload_len,
+            &payload[..payload_len.min(16)],
+            if payload_len > 16 { " ..." } else { "" }
         );
 
-        //transmission du payload
         lora.transmit(&payload)?;
 
-        // toutes les TX_PERIOD_SECS (5s ici)
-        thread::sleep(time::Duration::from_secs(TX_PERIOD_SECS));
+        writeln!(file, "TX,{},{},{},{},{},{},{}",
+            timestamp, pkt_count, sf_val, power, freq, payload_len, hex
+        ).unwrap();
+        file.flush().unwrap();
 
-        /*
-        let msg = {
-            use rand::seq::SliceRandom;
-            String::from("{\"addr\":\"")
-                + &ADDR_LST
-                    .choose(&mut rand::thread_rng())
-                    .unwrap()
-                    .to_string()
-                + "\",\"payload\":\""
-                + PAYLOAD
-                + "\"}"
-        };
-
-
-
-        println!("send: {}", &msg);
-        lora.transmit(&msg.as_bytes())?;
-        thread::sleep(time::Duration::from_secs(5))
-        */
+        thread::sleep(time::Duration::from_secs(wait_secs));
     }
 }
