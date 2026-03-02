@@ -164,7 +164,7 @@ pub fn main() -> Result<(), lora::Error> {
     let mut pkt_count: u32 = 0;
 
     loop {
-        if nb_pkt_stop < pkt_count {
+        if nb_pkt_stop <= pkt_count {
             //on sort de la boucle apres a voir atteind le nb de paquet désiré     
             break Ok(());  
         }
