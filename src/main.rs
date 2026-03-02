@@ -100,11 +100,11 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
         }
         i += 1;
     }
-    (sf, freq, power, payload_len, wait_secs, nb_pkt_stop, log_file)
+    (sf, freq, power, payload_len,  wait_ms, nb_pkt_stop, log_file)
 }
 
 pub fn main() -> Result<(), lora::Error> {
-    let (sf_val, freq, power, payload_len, wait_secs, nb_pkt_stop, log_file) = parse_args();
+    let (sf_val, freq, power, payload_len,  wait_ms, nb_pkt_stop, log_file) = parse_args();
     let sf = sf_from_u8(sf_val);
 
     let mut lora = Lora::new(Configs {
@@ -143,8 +143,8 @@ pub fn main() -> Result<(), lora::Error> {
     lora.config_power(power)?;
 
     println!(
-        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}s | Stop at: {}pkt",
-        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_secs, nb_pkt_stop
+        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}ms | Stop at: {}pkt",
+        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_ms, nb_pkt_stop
     );
     println!("Log: {}", log_file);
     println!("------------------");
