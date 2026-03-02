@@ -77,7 +77,7 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
     let mut freq = DEFAULT_FREQ;
     let mut power = DEFAULT_POWER;
     let mut payload_len = DEFAULT_PAYLOAD_LEN;
-    let mut wait_ms = DEFAULT_WAIT_SECS;
+    let mut wait_ms = DEFAULT_WAIT_MS;
     let mut nb_pkt_stop = DEFAULT_STOP;
     let mut log_file = String::from("tx_log.csv");
 
@@ -88,7 +88,7 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
             "--freq"    => { i += 1; freq = args[i].parse().expect("Freq invalide"); }
             "--power"   => { i += 1; power = args[i].parse().expect("Power invalide"); }
             "--payload" => { i += 1; payload_len = args[i].parse().expect("Payload invalide"); }
-            "--wait"    => { i += 1; wait_secs = args[i].parse().expect("Wait invalide"); }
+            "--wait"    => { i += 1; wait_ms = args[i].parse().expect("Wait invalide"); }
             "--nbpkt"    => { i += 1; nb_pkt_stop = args[i].parse().expect("Nb pkt invalide"); }
             "--log"     => { i += 1; log_file = args[i].clone(); }
             "--help" | "-h" => { print_usage(); std::process::exit(0); }
