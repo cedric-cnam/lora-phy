@@ -39,7 +39,7 @@ const DEFAULT_FREQ: u32 = 868100000;
 const DEFAULT_POWER: u8 = 23;
 const DEFAULT_PAYLOAD_LEN: usize = 255;
 const DEFAULT_WAIT_SECS: u64 = 41;
-const DEFAULT_STOP: u32 = 10000; //nb de packet transmis avant l'arrêt de la boucle
+const DEFAULT_STOP: u32 = 1000; //nb de packet transmis avant l'arrêt de la boucle
 
 /// Convertit un u8 (7–12) en enum SpreadingFactor
 fn sf_from_u8(val: u8) -> SpreadingFactor {
