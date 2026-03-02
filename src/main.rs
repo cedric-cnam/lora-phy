@@ -16,11 +16,13 @@
 // LoRa end-device for test purposes
 
 /* Exemples:
- - Par défaut (SF7, 868.1MHz, 23dBm, 255B, 41s)
+ - Par défaut (SF7, 868.1MHz, 23dBm, 255B, 41000s)
 sudo ./phy_dev
 
  - Personnalisé
-sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 102 --log test.csv
+sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 1000 --log test.csv
+
+sudo ./phy_dev --sf 12 --freq 868100000 --power 2 --payload 222 --wait 1000 --nbpkt 11000 --log test4.csv
 
  - Mode jammer
  sudo ./phy_dev --sf 7 --freq 868100000 --power 14 --payload 2 --wait 0 --log testJam.csv
@@ -38,7 +40,8 @@ const DEFAULT_SF: u8 = 7;
 const DEFAULT_FREQ: u32 = 868100000;
 const DEFAULT_POWER: u8 = 23;
 const DEFAULT_PAYLOAD_LEN: usize = 255;
-const DEFAULT_WAIT_SECS: u64 = 41;
+//const DEFAULT_WAIT_SECS: u64 = 41;
+const DEFAULT_WAIT_MS: u64 = 41000;
 const DEFAULT_STOP: u32 = 1000; //nb de packet transmis avant l'arrêt de la boucle
 
 /// Convertit un u8 (7–12) en enum SpreadingFactor
@@ -61,7 +64,7 @@ fn print_usage() {
     println!("  --freq <Hz>         Frequence en Hz                 (defaut: 868100000)");
     println!("  --power <0-23>      Puissance TX en dBm             (defaut: 23)");
     println!("  --payload <1-255>   Taille payload bytes            (defaut: 255)");
-    println!("  --wait <secondes>   Attente entre TX                (defaut: 41)");
+    println!("  --wait <ms>         Attente entre TX en ms          (defaut: 41000)");
     println!("  --log <fichier>     Fichier CSV de logs             (defaut: tx_log.csv)");
     println!("  --nbpkt             To stop loop after nb pkt send  (defaut: 10000)");
     println!("  --help              Affiche cette aide");
@@ -74,7 +77,7 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
     let mut freq = DEFAULT_FREQ;
     let mut power = DEFAULT_POWER;
     let mut payload_len = DEFAULT_PAYLOAD_LEN;
-    let mut wait_secs = DEFAULT_WAIT_SECS;
+    let mut wait_ms = DEFAULT_WAIT_SECS;
     let mut nb_pkt_stop = DEFAULT_STOP;
     let mut log_file = String::from("tx_log.csv");
 
@@ -191,6 +194,7 @@ pub fn main() -> Result<(), lora::Error> {
         ).unwrap();
         file.flush().unwrap();
 
-        thread::sleep(time::Duration::from_secs(wait_secs));
+        //thread::sleep(time::Duration::from_secs(wait_secs));
+        thread::sleep(time::Duration::from_millis(wait_ms));
     }
 }
