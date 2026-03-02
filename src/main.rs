@@ -21,6 +21,9 @@ sudo ./phy_dev
 
  - Personnalisé
 sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 102 --log test.csv
+
+ - Mode jammer
+ sudo ./phy_dev --sf 7 --freq 868100000 --power 14 --payload 2 --wait 0 --log testJam.csv
 */
 
 use lora::{self, opcodes::*, *};
@@ -36,6 +39,7 @@ const DEFAULT_FREQ: u32 = 868100000;
 const DEFAULT_POWER: u8 = 23;
 const DEFAULT_PAYLOAD_LEN: usize = 255;
 const DEFAULT_WAIT_SECS: u64 = 41;
+const DEFAULT_STOP: u32 = 10000; //nb de packet transmis avant l'arrêt de la boucle
 
 /// Convertit un u8 (7–12) en enum SpreadingFactor
 fn sf_from_u8(val: u8) -> SpreadingFactor {
@@ -53,23 +57,25 @@ fn sf_from_u8(val: u8) -> SpreadingFactor {
 /// Affiche l'aide
 fn print_usage() {
     println!("Usage: phy_dev [OPTIONS]");
-    println!("  --sf <7-12>         Spreading Factor     (defaut: 7)");
-    println!("  --freq <Hz>         Frequence en Hz      (defaut: 868100000)");
-    println!("  --power <0-23>      Puissance TX en dBm  (defaut: 23)");
-    println!("  --payload <1-255>   Taille payload bytes (defaut: 255)");
-    println!("  --wait <secondes>   Attente entre TX     (defaut: 41)");
-    println!("  --log <fichier>     Fichier CSV de logs  (defaut: tx_log.csv)");
+    println!("  --sf <7-12>         Spreading Factor                (defaut: 7)");
+    println!("  --freq <Hz>         Frequence en Hz                 (defaut: 868100000)");
+    println!("  --power <0-23>      Puissance TX en dBm             (defaut: 23)");
+    println!("  --payload <1-255>   Taille payload bytes            (defaut: 255)");
+    println!("  --wait <secondes>   Attente entre TX                (defaut: 41)");
+    println!("  --log <fichier>     Fichier CSV de logs             (defaut: tx_log.csv)");
+    println!("  --nbpkt             To stop loop after nb pkt send  (defaut: 10000)");
     println!("  --help              Affiche cette aide");
 }
 
 /// Parse les arguments de la ligne de commande
-fn parse_args() -> (u8, u32, u8, usize, u64, String) {
+fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
     let args: Vec<String> = env::args().collect();
     let mut sf = DEFAULT_SF;
     let mut freq = DEFAULT_FREQ;
     let mut power = DEFAULT_POWER;
     let mut payload_len = DEFAULT_PAYLOAD_LEN;
     let mut wait_secs = DEFAULT_WAIT_SECS;
+    let mut nb_pkt_stop = DEFAULT_STOP;
     let mut log_file = String::from("tx_log.csv");
 
     let mut i = 1;
@@ -80,6 +86,7 @@ fn parse_args() -> (u8, u32, u8, usize, u64, String) {
             "--power"   => { i += 1; power = args[i].parse().expect("Power invalide"); }
             "--payload" => { i += 1; payload_len = args[i].parse().expect("Payload invalide"); }
             "--wait"    => { i += 1; wait_secs = args[i].parse().expect("Wait invalide"); }
+            "--nbpkt"    => { i += 1; nb_pkt_stop = args[i].parse().expect("Nb pkt invalide"); }
             "--log"     => { i += 1; log_file = args[i].clone(); }
             "--help" | "-h" => { print_usage(); std::process::exit(0); }
             _ => {
@@ -90,11 +97,11 @@ fn parse_args() -> (u8, u32, u8, usize, u64, String) {
         }
         i += 1;
     }
-    (sf, freq, power, payload_len, wait_secs, log_file)
+    (sf, freq, power, payload_len, wait_secs, nb_pkt_stop, log_file)
 }
 
 pub fn main() -> Result<(), lora::Error> {
-    let (sf_val, freq, power, payload_len, wait_secs, log_file) = parse_args();
+    let (sf_val, freq, power, payload_len, wait_secs, nb_pkt_stop, log_file) = parse_args();
     let sf = sf_from_u8(sf_val);
 
     let mut lora = Lora::new(Configs {
@@ -133,8 +140,8 @@ pub fn main() -> Result<(), lora::Error> {
     lora.config_power(power)?;
 
     println!(
-        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}s",
-        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_secs
+        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}s | Stop at: {}pkt",
+        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_secs, nb_pkt_stop
     );
     println!("Log: {}", log_file);
     println!("------------------");
@@ -157,6 +164,11 @@ pub fn main() -> Result<(), lora::Error> {
     let mut pkt_count: u32 = 0;
 
     loop {
+        if nb_pkt_stop > pkt_count {
+            //on sort de la boucle apres a voir atteind le nb de paquet désiré     
+            break Ok(());  
+        }
+
         let payload: Vec<u8> = (0..payload_len).map(|_| rng.gen()).collect();
         pkt_count += 1;
 
