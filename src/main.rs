@@ -36,7 +36,7 @@ const DEFAULT_SF: u8 = 7;
 const DEFAULT_FREQ: u32 = 868100000;
 const DEFAULT_POWER: u8 = 23;
 const DEFAULT_PAYLOAD_LEN: usize = 255;
-const DEFAULT_WAIT_MS: u64 = 41000;
+const DEFAULT_WAIT_MS: u64 = 0; //mode jammer
 
 /// Convertit un u8 (7–12) en enum SpreadingFactor
 fn sf_from_u8(val: u8) -> SpreadingFactor {
@@ -58,7 +58,7 @@ fn print_usage() {
     println!("  --freq <Hz>         Frequence en Hz                 (defaut: 868100000)");
     println!("  --power <0-23>      Puissance TX en dBm             (defaut: 23)");
     println!("  --payload <1-255>   Taille payload bytes            (defaut: 255)");
-    println!("  --wait <ms>         Attente entre TX en ms          (defaut: 41000)");
+    println!("  --wait <ms>         Attente entre TX en ms          (defaut: 0)");
     println!("  --help              Affiche cette aide");
 }
 
