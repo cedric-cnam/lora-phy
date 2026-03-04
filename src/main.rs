@@ -16,23 +16,19 @@
 // LoRa end-device for test purposes
 
 /* Exemples:
- - Par défaut (SF7, 868.1MHz, 23dBm, 255B, 41000s)
+ - Par défaut (SF7, 868.1MHz, 23dBm, 255B, 41000ms)
 sudo ./phy_dev
 
  - Personnalisé
-sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 1000 --log test.csv
-
-sudo ./phy_dev --sf 12 --freq 868100000 --power 2 --payload 222 --wait 1000 --nbpkt 11000 --log test4.csv
+sudo ./phy_dev --sf 10 --power 14 --payload 100 --wait 1000
 
  - Mode jammer
- sudo ./phy_dev --sf 7 --freq 868100000 --power 14 --payload 2 --wait 0 --log testJam.csv
+sudo ./phy_dev --sf 7 --freq 868100000 --power 14 --payload 2 --wait 0
 */
 
 use lora::{self, opcodes::*, *};
 use rand::Rng;
 use std::{env, thread, time};
-use std::fs::OpenOptions;
-use std::io::Write;
 use chrono::Local;
 
 // Valeurs par défaut
@@ -40,9 +36,7 @@ const DEFAULT_SF: u8 = 7;
 const DEFAULT_FREQ: u32 = 868100000;
 const DEFAULT_POWER: u8 = 23;
 const DEFAULT_PAYLOAD_LEN: usize = 255;
-//const DEFAULT_WAIT_SECS: u64 = 41;
 const DEFAULT_WAIT_MS: u64 = 41000;
-const DEFAULT_STOP: u32 = 1000; //nb de packet transmis avant l'arrêt de la boucle
 
 /// Convertit un u8 (7–12) en enum SpreadingFactor
 fn sf_from_u8(val: u8) -> SpreadingFactor {
@@ -65,21 +59,17 @@ fn print_usage() {
     println!("  --power <0-23>      Puissance TX en dBm             (defaut: 23)");
     println!("  --payload <1-255>   Taille payload bytes            (defaut: 255)");
     println!("  --wait <ms>         Attente entre TX en ms          (defaut: 41000)");
-    println!("  --log <fichier>     Fichier CSV de logs             (defaut: tx_log.csv)");
-    println!("  --nbpkt             To stop loop after nb pkt send  (defaut: 10000)");
     println!("  --help              Affiche cette aide");
 }
 
 /// Parse les arguments de la ligne de commande
-fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
+fn parse_args() -> (u8, u32, u8, usize, u64) {
     let args: Vec<String> = env::args().collect();
     let mut sf = DEFAULT_SF;
     let mut freq = DEFAULT_FREQ;
     let mut power = DEFAULT_POWER;
     let mut payload_len = DEFAULT_PAYLOAD_LEN;
     let mut wait_ms = DEFAULT_WAIT_MS;
-    let mut nb_pkt_stop = DEFAULT_STOP;
-    let mut log_file = String::from("tx_log.csv");
 
     let mut i = 1;
     while i < args.len() {
@@ -89,8 +79,6 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
             "--power"   => { i += 1; power = args[i].parse().expect("Power invalide"); }
             "--payload" => { i += 1; payload_len = args[i].parse().expect("Payload invalide"); }
             "--wait"    => { i += 1; wait_ms = args[i].parse().expect("Wait invalide"); }
-            "--nbpkt"    => { i += 1; nb_pkt_stop = args[i].parse().expect("Nb pkt invalide"); }
-            "--log"     => { i += 1; log_file = args[i].clone(); }
             "--help" | "-h" => { print_usage(); std::process::exit(0); }
             _ => {
                 println!("Option inconnue: {}", args[i]);
@@ -100,11 +88,11 @@ fn parse_args() -> (u8, u32, u8, usize, u64, u32, String) {
         }
         i += 1;
     }
-    (sf, freq, power, payload_len,  wait_ms, nb_pkt_stop, log_file)
+    (sf, freq, power, payload_len, wait_ms)
 }
 
 pub fn main() -> Result<(), lora::Error> {
-    let (sf_val, freq, power, payload_len,  wait_ms, nb_pkt_stop, log_file) = parse_args();
+    let (sf_val, freq, power, payload_len, wait_ms) = parse_args();
     let sf = sf_from_u8(sf_val);
 
     let mut lora = Lora::new(Configs {
@@ -143,40 +131,19 @@ pub fn main() -> Result<(), lora::Error> {
     lora.config_power(power)?;
 
     println!(
-        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}ms | Stop at: {}pkt",
-        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_ms, nb_pkt_stop
+        "Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}ms",
+        sf_val, (freq as f64) / 1000000.0, power, payload_len, wait_ms
     );
-    println!("Log: {}", log_file);
     println!("------------------");
-
-    // Ouvrir le fichier CSV (création ou ajout)
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_file)
-        .expect("Impossible d'ouvrir le fichier de log");
-
-    // Ecrire l'en-tête CSV si le fichier est vide
-    if file.metadata().map(|m| m.len() == 0).unwrap_or(true) {
-        writeln!(file,
-            "event,timestamp,pkt_count,sf,power_dbm,freq_hz,payload_len,payload_hex"
-        ).unwrap();
-    }
 
     let mut rng = rand::thread_rng();
     let mut pkt_count: u32 = 0;
 
     loop {
-        if nb_pkt_stop <= pkt_count {
-            //on sort de la boucle apres a voir atteind le nb de paquet désiré     
-            break Ok(());  
-        }
-
         let payload: Vec<u8> = (0..payload_len).map(|_| rng.gen()).collect();
         pkt_count += 1;
 
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
-        let hex: String = payload.iter().map(|b| format!("{:02X}", b)).collect();
 
         println!(
             "[pkt #{}] {} | {}B : {:02X?}{}",
@@ -189,12 +156,6 @@ pub fn main() -> Result<(), lora::Error> {
 
         lora.transmit(&payload)?;
 
-        writeln!(file, "TX,{},{},{},{},{},{},{}",
-            timestamp, pkt_count, sf_val, power, freq, payload_len, hex
-        ).unwrap();
-        file.flush().unwrap();
-
-        //thread::sleep(time::Duration::from_secs(wait_secs));
         thread::sleep(time::Duration::from_millis(wait_ms));
     }
 }
