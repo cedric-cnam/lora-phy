@@ -23,7 +23,7 @@ Ce fork ajoute les fonctionnalités suivantes par rapport au dépôt original :
 La compilation se fait sur PC en ciblant l'architecture ARM64 du Raspberry Pi :
 
 ```bash
-cargo build --release --target aarch64-unknown-linux-gnu
+cross build --release --target aarch64-unknown-linux-gnu
 ```
 
 Le binaire généré se trouve dans :
