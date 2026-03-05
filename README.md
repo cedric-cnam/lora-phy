@@ -1,47 +1,65 @@
-# Smart Home Gateway firmware prototype
+# CLUES — Fork modifié
 
-This directory provides code for the firmware of a smart home gateway prototype.
+Fork de [MMw-Unibo/CLUES](https://github.com/MMw-Unibo/CLUES) — Simulateur de couche physique LoRaWAN.
 
-ADD PICTURE
+## Modifications apportées
 
-## Prerequisites
+Ce fork ajoute les fonctionnalités suivantes par rapport au dépôt original :
 
-In order to build the firmware you need to install the Rust programming language (see [Rust install](https://www.rust-lang.org/tools/install)) and Docker. Mind that Rust implicitly expects a linker to be installed on your system.
+- **Mode Jammer (`--jammer`)** : permet de simuler un brouilleur radio dans l'environnement LoRa.
+- **Log optionnel (`--log`)** : active ou désactive l'écriture de logs de simulation via un paramètre dédié.
+- **Restauration du paramètre `--nbpkt`** : rétablit la possibilité de définir le nombre de paquets à simuler.
 
-After installing Rust, run:
+## Prérequis
 
-- `cargo install cross --git https://github.com/cross-rs/cross` for easy cross compilation;
-- `rustup default 1.75.0` to get the Rust toolchain version required to build this project binaries;
-- `rustup target add wasm32-wasi` to install the wasm build target needed by virtual device drivers.
+- [Rust](https://www.rust-lang.org/tools/install) (édition 2021 ou supérieure)
+- Target de cross-compilation installée :
+  ```bash
+  rustup target add aarch64-unknown-linux-gnu
+```
+- Un Raspberry Pi accessible en SSH
 
-You can skip the `cross` and Docker setup steps if you are installing Rust on a Raspberry Pi for the LoRa proof of concept illustrated below.
+## Cross-compilation et déploiement
 
-## Running the smart gateway mockup
-
-Test with following commands ***from this directory***
+La compilation se fait sur PC en ciblant l'architecture ARM64 du Raspberry Pi :
 
 ```bash
-cargo build -p virt_dev --target wasm32-wasi --release
+cargo build --release --target aarch64-unknown-linux-gnu
 ```
+
+Le binaire généré se trouve dans :
+
+```
+target/aarch64-unknown-linux-gnu/release/phy_dev
+```
+
+Transfert vers le Raspberry Pi via `scp` :
 
 ```bash
-cargo run -p smart_gw
+scp target/aarch64-unknown-linux-gnu/release/phy_dev utilisateur@IP_DU_PI:/chemin/destination/
 ```
 
-This will run a mockup version of the gateway where reception of messages from LoRa is emulated.
-
-## LoRa proof of concept
-
-If you have two [Raspberry Pi 3B](https://en.wikipedia.org/wiki/Raspberry_Pi) with [Dragino LoRa GPS HAT](https://www.dragino.com/downloads/downloads/LoRa-GPS-HAT/LoRa_GPS_HAT_UserManual_v1.0.pdf) modules, we also provide code for a physical proof of concept. Install Raspberry Pi OS (tested on [this version]((https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2023-10-10/))) and make sure the SPI interface is enabled with `sudo raspi-config`.
-
-You can either clone this repo and install rust on the Raspberry Pis (as above, minus the installation of `cross` and Docker) to automatically build & run for their architecture, or you can [cross compile](https://github.com/cross-rs/cross) the binaries with
+## Exécution sur le Raspberry Pi
 
 ```bash
-cross build -p <crate> --target aarch64-unknown-linux-gnu --release
+ssh utilisateur@IP_DU_PI
+cd /chemin/destination/
+./phy_dev [OPTIONS]
 ```
 
-and transfer them over via ssh with `scp` or using an USB drive. When cross-compiling, the output binaries can be found under `target/aarch64-unknown-linux-gnu/release/`. For this proof of concept we provide the following executables:
+## Options disponibles
 
-- The `phy_dev` crate provides a binary to send LoRa transmissions emulating multiple end-devices. Transfer the binary on the first Raspberry Pi and run it with `./phy_dev`.
+| Option       | Description                               |
+|--------------|-------------------------------------------|
+| `--jammer`   | Active le mode brouilleur                 |
+| `--log`      | Active la journalisation de la simulation |
+| `--nbpkt N`  | Définit le nombre de paquets à simuler    |
 
-- The `smart_gw` crate provides a binary to run the smart home gateway. Before running the smart gateway, build the virtual device driver as in the previous section (`cargo build -p virt_dev --target wasm32-wasi --release`). If you are cross-compiling, transfer the virtual device driver wasm binary under the directory structure `target/wasm32-wasi/release/virt_dev.wasm` where you placed the smart gateway binary. Now you can run the smart gateway in LoRa mode with `.smart_gw --lora`.
+## Auteur des modifications
+
+Olivier — [olivier.maire2.auditeur@lecnam.net](mailto:olivier.maire2.auditeur@lecnam.net)
+
+## Licence
+
+Voir la licence du projet original : [MMw-Unibo/CLUES](https://github.com/MMw-Unibo/CLUES)
+
