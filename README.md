@@ -8,7 +8,6 @@ Ce fork ajoute les fonctionnalités suivantes par rapport au dépôt original :
 
 - **Mode Jammer (`--jammer`)** : permet de simuler un brouilleur radio dans l'environnement LoRa.
 - **Log optionnel (`--log`)** : active ou désactive l'écriture de logs de simulation via un paramètre dédié.
-- **Restauration du paramètre `--nbpkt`** : rétablit la possibilité de définir le nombre de paquets à simuler.
 
 ## Prérequis
 
