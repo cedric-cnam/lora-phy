@@ -76,12 +76,9 @@ pub fn main() -> Result<(), lora::Error> {
 
     loop {
         let msg = {
-            use rand::seq::SliceRandom;
+            use rand::seq::IndexedRandom;
             String::from("{\"addr\":\"")
-                + &ADDR_LST
-                    .choose(&mut rand::thread_rng())
-                    .unwrap()
-                    .to_string()
+                + &ADDR_LST.choose(&mut rand::rng()).unwrap().to_string()
                 + "\",\"payload\":\""
                 + PAYLOAD
                 + "\"}"

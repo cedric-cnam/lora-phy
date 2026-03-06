@@ -167,11 +167,7 @@ impl Lora {
         let rss = {
             const CORRECTION: i32 = -157;
             let rssi = CORRECTION + self.single_read(Reg::PktRssiValue)? as i32;
-            if snr < 0 {
-                rssi + snr / 4
-            } else {
-                rssi
-            }
+            if snr < 0 { rssi + snr / 4 } else { rssi }
         };
 
         Ok(Some(Reception { data, snr, rss }))
