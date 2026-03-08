@@ -27,7 +27,7 @@ Registers touched by SWL2001, in order:
       - sx127x_hal_dio_irq_attach: attach radio callbacks to DIO IRQs
       - sx127x_init_reg_defaults
         - [0x0C] RegLna -> 0x23: LnaGain G1, LnaBoostHf ON
-        - [0x40] RegDioMapping1 -> 0x00 default
+        - [0x40] RegDioMapping1 -> 0x00 default, write 2 regs together
         - [0x41] RegDioMapping2 -> 0x30 DIO4 default, DIO5 disabled
     - ral_set_sleep, ral_sx127x_set_sleep, sx127x_set_sleep
       - sx127x_set_op_mode: reads curr values to only overwrite some bits
@@ -147,12 +147,14 @@ Registers touched by SWL2001, in order:
 
 mod error;
 mod hal;
-pub mod opcodes;
-mod sx1276;
+mod pinout;
+mod ral;
+mod registers;
+mod test;
 
 pub use error::Error;
-use opcodes::*;
-use sx1276 as radio;
+use ral as radio;
+use registers::*;
 
 type Result<T> = std::result::Result<T, error::Error>;
 
@@ -172,7 +174,8 @@ pub struct Lora {
 
 impl Lora {
     pub fn new(configs: Configs) -> Result<Lora> {
-        let hal = hal::init()?;
+        let mut hal = hal::init()?;
+        hal.reset();
         Lora { hal }.init(configs)
     }
 

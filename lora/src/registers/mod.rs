@@ -1,0 +1,765 @@
+// Copyright 2024 University of Bologna
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+pub mod error;
+
+use error::Error;
+
+type Result<T> = std::result::Result<T, Error>;
+
+// #############################################
+// LoRa SX1276 Registers
+// #############################################
+
+// see [SX1276/7/8/9 Datasheet Rev.7, Tab. 41]
+#[derive(Clone, Copy, Debug)]
+pub enum RegAddress {
+    Fifo = 0x00, //
+    // Common Register Settings
+    OpMode,       // Operating mode
+    FrMsb = 0x06, // Carrier frequency
+    FrMid,        //
+    FrLsb,        //
+    // Registers for RF blocks
+    PaConfig, // Power Amplification
+    PaRamp,   //
+    Ocp,      // Over Current Protection
+    Lna,      // Low Noise Amplifier
+    // LoRa page registers
+    FifoAddrPtr,            // FIFO SPI pointer
+    FifoTxBaseAddr,         // Start Tx data
+    FifoRxBaseAddr,         // Start Rx data
+    FifoRxCurrentAddr,      // Start address of last packet received
+    IrqFlagsMask,           // Optional IRQ flag mask
+    IrqFlags,               //
+    RxNbBytes,              //
+    RxHeaderCntValueMsb,    //
+    RxHeaderCntValueLsb,    //
+    RxPacketCntValueMsb,    //
+    RxPacketCntValueLsb,    //
+    ModemStat,              //
+    PktSnrValue,            //
+    PktRssiValue,           //
+    RssiValue,              //
+    HopChannel,             //
+    ModemConfig1,           //
+    ModemConfig2,           //
+    SymbTimeoutLsb,         //
+    PreambleMsb,            //
+    PreambleLsb,            //
+    PayloadLength,          //
+    MaxPayloadLength,       //
+    HopPeriod,              //
+    FifoRxByteAddr,         // Address of last byte written in FIFO
+    ModemConfig3,           //
+    FeiMsb = 0x28,          //
+    FeiMid,                 //
+    FeiLsb,                 //
+    RssiWideband = 0x2C,    //
+    IfFreq1 = 0x2F,         //
+    IfFreq2,                //
+    DetectOptimize,         //
+    InvertIQ = 0x33,        //
+    HighBwOptimize1 = 0x36, //
+    DetectionThreshold,     //
+    SyncWord = 0x39,        //
+    HighBwOptimize2,        //
+    InvertIQ2,              //
+    DioMapping1 = 0x40,     //
+    DioMapping2,            //
+    Version,                //
+    Tcxo = 0x4B,            //
+    PaDac,                  //
+    FormerTemp = 0x5B,      // Stored temperature during the former IQ Calibration
+    AgcRef = 0x61,          //
+    AgcThresh1,             //
+    AgcThresh2,             //
+    AgcThresh3,             //
+    Pll = 0x70,             //
+}
+
+pub trait Register<const L: usize>: Sized {
+    const ADDRESS: RegAddress;
+    fn encode(self) -> Result<[u8; L]>;
+    fn decode(bytes: &[u8; L]) -> Self;
+}
+
+/*
+ * ################### RULES #####################
+ *
+ * A couple of rules to maintain sanity and readibility when encoding and decoding fields:
+ *
+ * - decoding:
+ *   * multi-bit fields can be stored directly as a u8 if they represent quantities
+ *     with contiguous values (e.g. power)
+ *       field: (reg >> pos) & right_aligned_hex_bitmask
+ *   * single bit fields are represented as booleans, casted using != 0:
+ *       field: (reg >> pos) & 0x1 != 0
+ *   * in general non-ordinary multi-bit fields are better as enum with private impl of from(u8):
+ *       field: Field::from((reg >> pos) & right_aligned_hex_bitmask)
+ *   right_aligned_hex_bitmask is 0xF, 0x7, 0x3 for 4, 3 and 2 bits respectively
+ *
+ * - encoding: always check validity of multi-bit fields that can be stored directly as a u8 as they represent
+ *   quantities contiguous values (e.g. power). This allows us to use
+ *       | (field as u8) << pos
+ *   for any type of field
+ *
+ * - reserved/unused values may be privately decoded/encoded according to their rw mode on the datasheet
+ *   but try to stick to the rules below anyway
+ */
+
+// RegOpMode
+
+#[derive(Clone, Copy, Debug)]
+pub enum Mode {
+    Sleep,
+    Stdby,
+    FsTx,
+    Tx,
+    FsRx,
+    RxContinuous,
+    RxSingle,
+    Cad,
+}
+
+impl Mode {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Mode::Sleep,
+            1 => Mode::Stdby,
+            2 => Mode::FsTx,
+            3 => Mode::Tx,
+            4 => Mode::FsRx,
+            5 => Mode::RxContinuous,
+            6 => Mode::RxSingle,
+            7 => Mode::Cad,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct OpMode {
+    pub long_range_mode: bool,   // 7
+    pub access_shared_reg: bool, // 6
+    // reserved read-only 5-4
+    pub low_frequency_mode_on: bool, // 3
+    pub mode: Mode,                  // 2-0
+}
+
+impl Register<1> for OpMode {
+    const ADDRESS: RegAddress = RegAddress::OpMode;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.long_range_mode as u8) << 7
+            | (self.access_shared_reg as u8) << 6
+            | (self.long_range_mode as u8) << 3
+            | (self.mode as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        OpMode {
+            long_range_mode: (b >> 7) & 0x1 != 0,
+            access_shared_reg: (b >> 6) & 0x1 != 0,
+            low_frequency_mode_on: (b >> 3) & 0x1 != 0,
+            mode: Mode::from((b >> 0) & 0x7),
+        }
+    }
+}
+
+// RegFrf
+
+// set frequency (see [SX1276/7/8/9 Datasheet Rev.7, Sec. 3.3.3])
+const SX127X_XTAL_FREQ: u32 = 32000000;
+
+// we need to compute (freq * 2^19 / 32 MHz) without losing decimals in the division, many ways to approach it
+// for comparison: (2^19 / 32 MHz) = 0.016384, (32 MHz / 2^19) = 61.03515625, (32 MHz / 2^11) = 15625
+// 19 - 8 = 11 is the highest exponent for which we can divide 32 MHz without losing decimals
+// so we can do (freq / 15625) * 2^8 = (freq / 15625) * 256.
+// We still need to manage precision loss in the division, with reminder R = (freq % 15625) Hz to convert
+// frf = (freq / 15625) * 256, now remember that R < 15625
+// frf += (R * 256 + 15625 * 0.5) / 15625, this last part can be 256 at most
+const SX127X_PLL_STEP_SHIFT_AMOUNT: u8 = 8;
+const SX127X_PLL_STEP_SCALED: u32 = SX127X_XTAL_FREQ >> (19 - SX127X_PLL_STEP_SHIFT_AMOUNT);
+
+#[derive(Clone, Copy, Debug)]
+pub struct Frf {
+    pub freq_in_hz: u32, // 3 bytes
+}
+
+impl Register<3> for Frf {
+    const ADDRESS: RegAddress = RegAddress::FrMsb;
+
+    fn encode(self) -> Result<[u8; 3]> {
+        // first divide and shift the most significant part of the frequency (everything > 15625 Hz) than
+        // shift the reminder before dividing by 15625 and approximate to closest int to minimize precision loss
+        let frf = (self.freq_in_hz / SX127X_PLL_STEP_SCALED << SX127X_PLL_STEP_SHIFT_AMOUNT)
+            + ((self.freq_in_hz % SX127X_PLL_STEP_SCALED << SX127X_PLL_STEP_SHIFT_AMOUNT)
+                + (SX127X_PLL_STEP_SCALED >> 1))
+                / SX127X_PLL_STEP_SCALED;
+
+        // e.g. 868.1 MHz => 14222950 = 11011001 00000110 01100110 = D9 06 66
+        Ok([(frf >> 16) as u8, (frf >> 8) as u8, (frf >> 0) as u8])
+    }
+
+    fn decode(_: &[u8; 3]) -> Self {
+        // let frf = (bytes[0] as u32) << 16 | (bytes[1] as u32) << 8 | (bytes[2] as u32) << 0;
+        unimplemented!()
+    }
+}
+
+// RegPaConfig
+
+#[derive(Clone, Copy, Debug)]
+pub struct PaConfig {
+    pub pa_select_boost: bool, // 7
+    pub max_power: u8,         // 6-4
+    pub output_power: u8,      // 3-0
+}
+
+impl Register<1> for PaConfig {
+    const ADDRESS: RegAddress = RegAddress::PaConfig;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        if self.max_power > 7 {
+            return Err(Error::MaxPowerOverflow(self.max_power));
+        }
+        if self.output_power > 15 {
+            return Err(Error::OutputPowerOverflow(self.output_power));
+        }
+        Ok([(self.pa_select_boost as u8) << 7
+            | (self.max_power as u8) << 4
+            | (self.output_power as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        PaConfig {
+            pa_select_boost: (b >> 7) & 0x1 != 0,
+            max_power: (b >> 4) & 0x7,
+            output_power: (b >> 0) & 0xF,
+        }
+    }
+}
+
+// RegPaRamp
+
+#[derive(Clone, Copy, Debug)]
+pub enum PaRampTime {
+    MS3_4,
+    MS2,
+    MS1,
+    US500,
+    US250,
+    US125,
+    US100,
+    US62,
+    US50,
+    US40,
+    US31,
+    US25,
+    US20,
+    US15,
+    US12,
+    US10,
+}
+
+impl PaRampTime {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => PaRampTime::MS3_4,
+            1 => PaRampTime::MS2,
+            2 => PaRampTime::MS1,
+            3 => PaRampTime::US500,
+            4 => PaRampTime::US250,
+            5 => PaRampTime::US125,
+            6 => PaRampTime::US100,
+            7 => PaRampTime::US62,
+            8 => PaRampTime::US50,
+            9 => PaRampTime::US40,
+            10 => PaRampTime::US31,
+            11 => PaRampTime::US25,
+            12 => PaRampTime::US20,
+            13 => PaRampTime::US15,
+            14 => PaRampTime::US12,
+            15 => PaRampTime::US10,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PaRamp {
+    // unused read-only 7-5
+    reserved: u8,         // 4
+    pub time: PaRampTime, // 3-0
+}
+
+impl Register<1> for PaRamp {
+    const ADDRESS: RegAddress = RegAddress::PaRamp;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.reserved & 0x1) << 4 | (self.time as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        PaRamp {
+            reserved: (b >> 4) & 0x1,
+            time: PaRampTime::from((b >> 0) & 0xF),
+        }
+    }
+}
+
+// RegLna
+
+#[derive(Clone, Copy, Debug)]
+pub enum LnaGain {
+    G1 = 1,
+    G2,
+    G3,
+    G4,
+    G5,
+    G6,
+}
+
+impl LnaGain {
+    fn from(value: u8) -> Self {
+        match value {
+            1 => LnaGain::G1,
+            2 => LnaGain::G2,
+            3 => LnaGain::G3,
+            4 => LnaGain::G4,
+            5 => LnaGain::G5,
+            6 => LnaGain::G6,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum LnaBoostLf {
+    Default = 0,
+}
+
+impl LnaBoostLf {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => LnaBoostLf::Default,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum LnaBoostHf {
+    Default = 0,
+    Boost = 3,
+}
+
+impl LnaBoostHf {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => LnaBoostHf::Default,
+            3 => LnaBoostHf::Boost,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Lna {
+    pub lna_gain: LnaGain,        // 7-5
+    pub lna_boost_lf: LnaBoostLf, // 4-3
+    pub reserved: u8,             // 2
+    pub lna_boost_hf: LnaBoostHf, // 1-0
+}
+
+impl Register<1> for Lna {
+    const ADDRESS: RegAddress = RegAddress::Lna;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.lna_gain as u8) << 5
+            | (self.lna_boost_lf as u8) << 3
+            | (self.reserved & 0x1) << 2
+            | (self.lna_boost_hf as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        Lna {
+            lna_gain: LnaGain::from((b >> 5) & 0x7),
+            lna_boost_lf: LnaBoostLf::from((b >> 3) & 0x3),
+            reserved: (b >> 2) & 0x1,
+            lna_boost_hf: LnaBoostHf::from((b >> 0) & 0x3),
+        }
+    }
+}
+
+// RegIrqFlags
+pub enum IrqFlag {
+    RxTimeout = 0x80,         // Valid Lora signal detected during CAD operation
+    RxDone = 0x40,            // FHSS change channel interrupt
+    PayloadCrcError = 0x20,   // CAD complete
+    ValidHeader = 0x10,       // FIFO Payload transmission complete interrupt
+    TxDone = 0x08,            // Valid header received in Rx
+    CadDone = 0x04,           // Payload CRC error interrupt
+    FhssChangeChannel = 0x02, // Packet reception complete interrupt
+    CadDetected = 0x01,       // Timeout interrupt
+}
+
+// RegModemConfig1
+
+#[derive(Clone, Copy, Debug)]
+pub enum Bandwidth {
+    KHz7_8,
+    KHz10_4,
+    KHz15_6,
+    KHz20_8,
+    KHz31_25,
+    KHz41_7,
+    KHz62_5,
+    KHz125,
+    KHz250,
+    KHz500,
+}
+
+impl Bandwidth {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Bandwidth::KHz7_8,
+            1 => Bandwidth::KHz10_4,
+            2 => Bandwidth::KHz15_6,
+            3 => Bandwidth::KHz20_8,
+            4 => Bandwidth::KHz31_25,
+            5 => Bandwidth::KHz41_7,
+            6 => Bandwidth::KHz62_5,
+            7 => Bandwidth::KHz125,
+            8 => Bandwidth::KHz250,
+            9 => Bandwidth::KHz500,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum CodingRate {
+    CR4_5 = 1,
+    CR4_6,
+    CR4_7,
+    CR4_8,
+}
+
+impl CodingRate {
+    fn from(value: u8) -> Self {
+        match value {
+            1 => CodingRate::CR4_5,
+            2 => CodingRate::CR4_6,
+            3 => CodingRate::CR4_7,
+            4 => CodingRate::CR4_8,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ModemConfig1 {
+    pub bw: Bandwidth,                 // 7-4
+    pub coding_rate: CodingRate,       // 3-1
+    pub implicit_header_mode_on: bool, // 0
+}
+
+impl Register<1> for ModemConfig1 {
+    const ADDRESS: RegAddress = RegAddress::ModemConfig1;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.bw as u8) << 4
+            | (self.coding_rate as u8) << 1
+            | (self.implicit_header_mode_on as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        ModemConfig1 {
+            bw: Bandwidth::from((b >> 4) & 0xF),
+            coding_rate: CodingRate::from((b >> 1) & 0x7),
+            implicit_header_mode_on: b & (1 << 0) != 0,
+        }
+    }
+}
+
+// RegModemConfig2
+
+#[derive(Debug, Clone, Copy)]
+pub enum SpreadingFactor {
+    SF6 = 6,
+    SF7,
+    SF8,
+    SF9,
+    SF10,
+    SF11,
+    SF12,
+}
+
+impl SpreadingFactor {
+    fn from(value: u8) -> Self {
+        match value {
+            6 => SpreadingFactor::SF6,
+            7 => SpreadingFactor::SF7,
+            8 => SpreadingFactor::SF8,
+            9 => SpreadingFactor::SF9,
+            10 => SpreadingFactor::SF10,
+            11 => SpreadingFactor::SF11,
+            12 => SpreadingFactor::SF12,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ModemConfig2 {
+    pub sf: SpreadingFactor,      // 7-4
+    pub tx_continuous_mode: bool, // 3
+    pub rx_payload_crc_on: bool,  // 2
+    pub symb_timeout_msb: u8,     // 1-0
+}
+
+impl Register<1> for ModemConfig2 {
+    const ADDRESS: RegAddress = RegAddress::ModemConfig2;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        if self.symb_timeout_msb > 3 {
+            return Err(Error::SymbTimeoutMsbOverflow(self.symb_timeout_msb));
+        }
+        Ok([(self.sf as u8) << 4
+            | (self.tx_continuous_mode as u8) << 3
+            | (self.rx_payload_crc_on as u8) << 2
+            | (self.symb_timeout_msb as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        ModemConfig2 {
+            sf: SpreadingFactor::from((b >> 4) & 0xF),
+            tx_continuous_mode: (b >> 3) & 0x1 != 0,
+            rx_payload_crc_on: (b >> 2) & 0x1 != 0,
+            symb_timeout_msb: (b >> 0) & 0x3,
+        }
+    }
+}
+
+// RegModemConfig3
+
+#[derive(Clone, Copy, Debug)]
+pub struct ModemConfig3 {
+    // unused read-only 7-4
+    pub low_data_rate_optimize: bool, // 3
+    pub agc_auto_on: bool,            // 2
+    reserved: u8,                     // 1-0
+}
+
+impl Register<1> for ModemConfig3 {
+    const ADDRESS: RegAddress = RegAddress::ModemConfig3;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.low_data_rate_optimize as u8) << 3
+            | (self.agc_auto_on as u8) << 2
+            | (self.reserved as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        ModemConfig3 {
+            low_data_rate_optimize: (b >> 3) & 0x1 != 0,
+            agc_auto_on: (b >> 2) & 0x1 != 0,
+            reserved: (b >> 0) & 0x3,
+        }
+    }
+}
+
+// DioMapping1
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio0 {
+    RxDone,
+    TxDone,
+    CadDone,
+    Nop,
+}
+
+impl Dio0 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Dio0::RxDone,
+            1 => Dio0::TxDone,
+            2 => Dio0::CadDone,
+            3 => Dio0::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio1 {
+    RxTimeout,
+    FhssChangeChannel,
+    CadDetected,
+    Nop,
+}
+
+impl Dio1 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Dio1::RxTimeout,
+            1 => Dio1::FhssChangeChannel,
+            2 => Dio1::CadDetected,
+            3 => Dio1::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio2 {
+    FhssChangeChannel,
+    Nop = 3,
+}
+
+impl Dio2 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 | 1 | 2 => Dio2::FhssChangeChannel,
+            3 => Dio2::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio3 {
+    CadDone,
+    ValidHeader,
+    PayloadCrcError,
+    Nop,
+}
+
+impl Dio3 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Dio3::CadDone,
+            1 => Dio3::ValidHeader,
+            2 => Dio3::PayloadCrcError,
+            3 => Dio3::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DioMapping1 {
+    pub dio0_mapping: Dio0, // 7-6
+    pub dio1_mapping: Dio1, // 5-4
+    pub dio2_mapping: Dio2, // 3-2
+    pub dio3_mapping: Dio3, // 1-0
+}
+
+impl Register<1> for DioMapping1 {
+    const ADDRESS: RegAddress = RegAddress::DioMapping1;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.dio0_mapping as u8) << 6
+            | (self.dio1_mapping as u8) << 4
+            | (self.dio2_mapping as u8) << 2
+            | (self.dio3_mapping as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        DioMapping1 {
+            dio0_mapping: Dio0::from((b >> 6) & 0x3),
+            dio1_mapping: Dio1::from((b >> 4) & 0x3),
+            dio2_mapping: Dio2::from((b >> 2) & 0x3),
+            dio3_mapping: Dio3::from((b >> 0) & 0x3),
+        }
+    }
+}
+
+// DioMapping2
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio4 {
+    CadDetected,
+    PllLock,
+    Nop = 3,
+}
+
+impl Dio4 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Dio4::CadDetected,
+            1 | 2 => Dio4::PllLock,
+            3 => Dio4::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Dio5 {
+    ModeReady,
+    ClkOut,
+    Nop = 3,
+}
+
+impl Dio5 {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Dio5::ModeReady,
+            1 | 2 => Dio5::ClkOut,
+            3 => Dio5::Nop,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DioMapping2 {
+    pub dio4_mapping: Dio4,        // 7-6
+    pub dio5_mapping: Dio5,        // 5-4
+    pub reserved: u8,              // 3-1
+    pub map_preamble_detect: bool, // 0
+}
+
+impl Register<1> for DioMapping2 {
+    const ADDRESS: RegAddress = RegAddress::DioMapping2;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.dio4_mapping as u8) << 6
+            | (self.dio5_mapping as u8) << 4
+            | (0x0 as u8) << 1 // reserved. Retain default value of 0
+            | (self.map_preamble_detect as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        DioMapping2 {
+            dio4_mapping: Dio4::from((b >> 6) & 0x3),
+            dio5_mapping: Dio5::from((b >> 4) & 0x3),
+            reserved: (b >> 1) & 0x7,
+            map_preamble_detect: b & (1 << 0) != 0,
+        }
+    }
+}
