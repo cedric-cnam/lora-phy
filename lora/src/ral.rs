@@ -17,13 +17,13 @@
 
 use std::fmt;
 
-use super::hal;
-use super::registers::{error as reg, *};
+use crate::hal;
+use crate::regs::{self, *};
 
 #[derive(Debug)]
 pub enum Error {
     Hal(hal::Error),
-    Reg(reg::Error),
+    Reg(regs::Error),
 }
 
 impl fmt::Display for Error {
@@ -41,8 +41,8 @@ impl From<hal::Error> for Error {
     }
 }
 
-impl From<reg::Error> for Error {
-    fn from(err: reg::Error) -> Self {
+impl From<regs::Error> for Error {
+    fn from(err: regs::Error) -> Self {
         Error::Reg(err)
     }
 }
@@ -51,11 +51,17 @@ type Result<T> = std::result::Result<T, Error>;
 
 /* Functions that go here are ral_ */
 
-struct Sx1276 {
-    pub hal: hal::Sx1276Hal,
+pub struct Sx1276 {
+    hal: hal::Sx1276Hal,
 }
 
 impl Sx1276 {
+    pub fn new(hal: hal::RpiHal) -> Self {
+        // wrap the provided base HAL with chip-specific impl of primitives
+        let hal = hal::Sx1276Hal::new(hal);
+        Sx1276 { hal }
+    }
+
     pub fn reset(&mut self) {
         self.hal.reset();
     }

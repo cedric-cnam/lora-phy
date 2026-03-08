@@ -20,8 +20,8 @@ use std::{thread::sleep, time::Duration};
 
 use rppal::{gpio, spi};
 
-use super::pinout;
-use super::registers::RegAddress;
+use crate::pinout;
+use crate::regs::RegAddress;
 
 #[derive(Debug)]
 pub enum Error {
@@ -99,38 +99,42 @@ impl RpiHal {
 const SX1276_VERSION: u8 = 0x12;
 
 pub struct Sx1276Hal {
-    pub mcu: RpiHal,
+    hal: RpiHal,
 }
 
 impl Sx1276Hal {
+    pub fn new(hal: RpiHal) -> Self {
+        Sx1276Hal { hal }
+    }
+
     pub fn version() -> u8 {
         SX1276_VERSION
     }
 
     pub fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<()> {
         let mut ok = true;
-        self.mcu.nss.set_low();
-        ok &= self.mcu.spi.write(&[addr as u8 | 0x80])? == 1;
-        ok &= self.mcu.spi.write(data)? == data.len();
-        self.mcu.nss.set_high();
+        self.hal.nss.set_low();
+        ok &= self.hal.spi.write(&[addr as u8 | 0x80])? == 1;
+        ok &= self.hal.spi.write(data)? == data.len();
+        self.hal.nss.set_high();
         ok.then_some(()).ok_or(Error::PartialRW)
     }
 
     pub fn read<const L: usize>(&mut self, addr: RegAddress) -> Result<[u8; L]> {
         let mut buffer = [0u8; L];
         let mut ok = true;
-        self.mcu.nss.set_low();
-        ok &= self.mcu.spi.write(&[addr as u8 & !0x80])? == 1;
-        ok &= self.mcu.spi.read(&mut buffer)? == L;
-        self.mcu.nss.set_high();
+        self.hal.nss.set_low();
+        ok &= self.hal.spi.write(&[addr as u8 & !0x80])? == 1;
+        ok &= self.hal.spi.read(&mut buffer)? == L;
+        self.hal.nss.set_high();
         ok.then_some(buffer).ok_or(Error::PartialRW)
     }
 
     pub fn reset(&mut self) {
-        self.mcu.nrst.set_mode(gpio::Mode::Output);
-        self.mcu.nrst.set_low();
+        self.hal.nrst.set_mode(gpio::Mode::Output);
+        self.hal.nrst.set_low();
         sleep(Duration::from_micros(1000));
-        self.mcu.nrst.set_mode(gpio::Mode::Input);
+        self.hal.nrst.set_mode(gpio::Mode::Input);
         sleep(Duration::from_micros(6000));
     }
 
