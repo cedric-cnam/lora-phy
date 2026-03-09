@@ -54,6 +54,7 @@ pub enum Error {
     UnknownTransceiver,
     PayloadCrcError,
     PayloadLenOver255,
+    TxTimeout,
 }
 
 impl fmt::Display for Error {
@@ -65,6 +66,7 @@ impl fmt::Display for Error {
             Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
             Error::PayloadCrcError => write!(f, "CRC error during Rx"),
             Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
+            Error::TxTimeout => write!(f, "TX timeout: TxDone not received."),
         }
     }
 }
@@ -353,7 +355,34 @@ impl Lora {
         self.nss.set_high();
         result
     }
+
+    /// Transmission bloquante : envoie le payload et attend que TxDone
+    /// soit signalé sur DIO0, puis repasse en Standby.
+    /// Retourne le nombre d'octets envoyés, ou Err en cas de timeout.
+    pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<usize> {
+        let len = self.transmit(payload)?;
+
+        // Attendre que DIO0 passe HIGH (= TxDone, configuré dans transmit())
+        let start = std::time::Instant::now();
+        while self.dio0.is_low() {
+            if start.elapsed() > timeout {
+                // Timeout : forcer le retour en Standby et nettoyer
+                self.op_mode(Mode::Stdby)?;
+                self.single_write(Reg::IrqFlags, 0xFF)?;
+                return Err(Error::TxTimeout);
+            }
+            sleep(Duration::from_micros(500));
+        }
+
+        // TxDone reçu — acquitter les flags et repasser en Standby
+        self.single_write(Reg::IrqFlags, 0xFF)?;
+        self.op_mode(Mode::Stdby)?;
+
+        Ok(len)
+    }  
 }
+
+
 
 pub fn init_sender() {}
 
