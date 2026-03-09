@@ -9,14 +9,19 @@ use chrono::Local;
 // ── Valeurs par défaut ─────────────────────────────────────────────────
 const DEFAULT_SF: u8             = 7;
 const DEFAULT_FREQ: u32          = 868_100_000;
-const DEFAULT_POWER: u8          = 23;
-const DEFAULT_PAYLOAD_LEN: usize = 255;
+const DEFAULT_POWER: u8          = 14;
+const DEFAULT_PAYLOAD_LEN: usize = 12;
 const DEFAULT_WAIT_MS: u64       = 41_000;
 const DEFAULT_NBPKT: u32         = 1000;
 
-const BW_KHZ: u32     = 125;
-const CODING_RATE: u8  = 1;
-const PREAMBLE_LEN: u16 = 8;
+// ── Sync word ──────────────────────────────────────────────────────────
+// 0x34 = LoRaWAN public  → gateway le voit
+// 0x12 = LoRaWAN privé   → gateway l'ignore
+const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
+
+const BW_KHZ: u32       = 125;
+const CODING_RATE: u8    = 1;   // CR 4/5
+const PREAMBLE_LEN: u16  = 8;
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -44,13 +49,13 @@ fn compute_time_on_air_ms(
     let t_sym_ms = (1u64 << sf as u32) as f64 / bw_khz as f64;
     let n_preamble = preamble_len as f64 + 4.25;
 
-    let de  = if ldro { 1.0 } else { 0.0 };
-    let ih  = if implicit_header { 1.0 } else { 0.0 };
+    let de    = if ldro { 1.0 } else { 0.0 };
+    let ih    = if implicit_header { 1.0 } else { 0.0 };
     let crc_v = if crc_on { 1.0 } else { 0.0 };
 
-    let numerator = 8.0 * payload_len as f64
-                  - 4.0 * sf as f64
-                  + 28.0 + 16.0 * crc_v - 20.0 * ih;
+    let numerator   = 8.0 * payload_len as f64
+                    - 4.0 * sf as f64
+                    + 28.0 + 16.0 * crc_v - 20.0 * ih;
     let denominator = 4.0 * (sf as f64 - 2.0 * de);
 
     let n_payload = 8.0 + f64::max(
@@ -77,13 +82,16 @@ struct AppConfig {
 fn print_usage() {
     println!("Usage: phy_dev [OPTIONS]");
     println!();
+    println!("Envoie des paquets LoRa bruts (couche PHY) sans join LoRaWAN.");
+    println!("La gateway reçoit les paquets si même freq/SF/BW/sync_word.");
+    println!();
     println!("OPTIONS:");
-    println!("  --sf <7-12>         Spreading Factor                (défaut: 7)");
-    println!("  --freq <Hz>         Fréquence en Hz                 (défaut: 868100000)");
-    println!("  --power <0-23>      Puissance TX en dBm             (défaut: 23)");
-    println!("  --payload <1-255>   Taille payload bytes            (défaut: 255)");
-    println!("  --wait <ms>         Attente entre TX en ms          (défaut: 41000)");
-    println!("  --nbpkt <n>         Arrêt après n paquets           (défaut: 1000)");
+    println!("  --sf <7-12>         Spreading Factor                (défaut: {})", DEFAULT_SF);
+    println!("  --freq <Hz>         Fréquence en Hz                 (défaut: {})", DEFAULT_FREQ);
+    println!("  --power <2-17>      Puissance TX en dBm             (défaut: {})", DEFAULT_POWER);
+    println!("  --payload <1-255>   Taille payload bytes            (défaut: {})", DEFAULT_PAYLOAD_LEN);
+    println!("  --wait <ms>         Attente entre TX en ms          (défaut: {})", DEFAULT_WAIT_MS);
+    println!("  --nbpkt <n>         Arrêt après n paquets           (défaut: {})", DEFAULT_NBPKT);
     println!("  --log <fichier>     Active les logs CSV");
     println!("  --jammer            Mode jammer: wait=0, boucle infinie");
     println!("  --help              Affiche cette aide");
@@ -133,16 +141,15 @@ pub fn main() -> Result<(), lora::Error> {
     let sf_enum = sf_from_u8(config.sf);
     let ldro = needs_ldro(config.sf);
 
-    // Calcul du timeout TX : 2× ToA + 100ms de marge
     let toa_ms = compute_time_on_air_ms(
         config.sf, BW_KHZ, CODING_RATE, PREAMBLE_LEN,
         config.payload_len, false, true, ldro,
     );
     let tx_timeout = Duration::from_millis(toa_ms * 2 + 100);
 
-    // Init radio
+    // ── Init radio — pas de join, pas de LoRaWAN, PHY direct ──
     let mut lora = Lora::new(Configs {
-        sync_word: 0x12,
+        sync_word: LORAWAN_PUBLIC_SYNC_WORD,  // 0x34 → visible par la gateway
         frf: Frf { freq: config.freq },
         modem_config1: ModemConfig1 {
             bw: Bandwidth::KHz125,
@@ -173,41 +180,51 @@ pub fn main() -> Result<(), lora::Error> {
     lora.config_pa_ramp_time(PaRampTime::US50)?;
     lora.config_power(config.power)?;
 
-    // Affichage
-    println!(
-        "{}Config: SF{} | {:.3} MHz | {}dBm | {}B | wait={}ms | {}\n\
-         ToA: {}ms | Timeout TX: {}ms",
-        if config.jammer { "=== MODE JAMMER ===\n" } else { "" },
-        config.sf, config.freq as f64 / 1e6, config.power,
-        config.payload_len, config.wait_ms,
-        if config.jammer { "boucle infinie".to_string() } else { format!("stop={}pkt", config.nb_pkt) },
-        toa_ms, tx_timeout.as_millis()
-    );
-    match &config.log_file {
-        Some(f) => println!("Log: {}", f),
-        None    => println!("Log: désactivé"),
+    // ── Affichage ──
+    println!("╔══════════════════════════════════════════╗");
+    println!("║  phy_dev — TX LoRa PHY (pas de join)    ║");
+    println!("╚══════════════════════════════════════════╝");
+    if config.jammer {
+        println!("  ⚠ MODE JAMMER (boucle infinie, wait=0)");
     }
-    println!("──────────────────");
+    println!("  SF{}  |  {:.3} MHz  |  {}dBm  |  {}B payload",
+        config.sf, config.freq as f64 / 1e6, config.power, config.payload_len);
+    println!("  BW=125kHz  |  CR=4/5  |  sync=0x{:02X}  |  CRC=on",
+        LORAWAN_PUBLIC_SYNC_WORD);
+    println!("  ToA={} ms  |  timeout={} ms  |  wait={} ms",
+        toa_ms, tx_timeout.as_millis(), config.wait_ms);
+    if !config.jammer {
+        println!("  Arrêt après {} paquets", config.nb_pkt);
+    }
+    match &config.log_file {
+        Some(f) => println!("  Log: {}", f),
+        None    => println!("  Log: désactivé"),
+    }
+    println!("──────────────────────────────────────────");
 
-    // Fichier CSV
+    // ── Fichier CSV ──
     let mut file = config.log_file.as_ref().map(|path| {
         OpenOptions::new().create(true).append(true).open(path)
             .expect("Impossible d'ouvrir le fichier de log")
     });
     if let Some(ref mut f) = file {
         if f.metadata().map(|m| m.len() == 0).unwrap_or(true) {
-            writeln!(f, "event,timestamp,pkt_count,sf,power_dbm,freq_hz,payload_len,toa_ms,tx_duration_ms,status,payload_hex").unwrap();
+            writeln!(f,
+                "event,timestamp,pkt_count,sf,power_dbm,freq_hz,\
+                 payload_len,toa_ms,tx_duration_ms,status,payload_hex"
+            ).unwrap();
         }
     }
 
-    // Boucle d'émission
+    // ── Boucle TX ──
     let mut rng = rand::thread_rng();
     let mut pkt_count: u32 = 0;
     let mut tx_fail_count: u32 = 0;
 
     loop {
         if !config.jammer && pkt_count >= config.nb_pkt {
-            println!("==> {} paquets envoyés ({} échecs), arrêt.", config.nb_pkt, tx_fail_count);
+            println!("==> {} paquets envoyés ({} échecs), arrêt.",
+                config.nb_pkt, tx_fail_count);
             break Ok(());
         }
 
@@ -215,12 +232,12 @@ pub fn main() -> Result<(), lora::Error> {
         pkt_count += 1;
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
 
-        // ── Transmission bloquante (attend TxDone sur DIO0) ──
+        // Transmission bloquante (attend TxDone sur DIO0)
         let tx_start = Instant::now();
         let tx_result = lora.transmit_blocking(&payload, tx_timeout);
         let tx_duration_ms = tx_start.elapsed().as_millis();
 
-        let (status, tx_ok) = match &tx_result {
+        let (status, _tx_ok) = match &tx_result {
             Ok(_)  => ("OK", true),
             Err(e) => {
                 eprintln!("  WARN pkt #{}: {}", pkt_count, e);
