@@ -431,15 +431,57 @@ impl Register<1> for Lna {
 }
 
 // RegIrqFlags
+
+#[derive(Clone, Copy, Debug)]
 pub enum IrqFlag {
-    RxTimeout = 0x80,         // Valid Lora signal detected during CAD operation
-    RxDone = 0x40,            // FHSS change channel interrupt
-    PayloadCrcError = 0x20,   // CAD complete
-    ValidHeader = 0x10,       // FIFO Payload transmission complete interrupt
-    TxDone = 0x08,            // Valid header received in Rx
-    CadDone = 0x04,           // Payload CRC error interrupt
-    FhssChangeChannel = 0x02, // Packet reception complete interrupt
-    CadDetected = 0x01,       // Timeout interrupt
+    CadDetected,       // Timeout interrupt
+    FhssChangeChannel, // Packet reception complete interrupt
+    CadDone,           // Payload CRC error interrupt
+    TxDone,            // Valid header received in Rx
+    ValidHeader,       // FIFO Payload transmission complete interrupt
+    PayloadCrcError,   // CAD complete
+    RxDone,            // FHSS change channel interrupt
+    RxTimeout,         // Valid Lora signal detected during CAD operation
+}
+
+impl IrqFlag {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => IrqFlag::CadDetected,
+            1 => IrqFlag::FhssChangeChannel,
+            2 => IrqFlag::CadDone,
+            3 => IrqFlag::TxDone,
+            4 => IrqFlag::ValidHeader,
+            5 => IrqFlag::PayloadCrcError,
+            6 => IrqFlag::RxDone,
+            7 => IrqFlag::RxTimeout,
+            _ => unreachable!(),
+        }
+    }
+}
+
+pub struct IrqFlags(pub Vec<IrqFlag>);
+
+impl Register<1> for IrqFlags {
+    const ADDRESS: RegAddress = RegAddress::IrqFlags;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        let mut r: u8 = 0;
+        for f in self.0 {
+            r |= 0x1 << (f as u8);
+        }
+        Ok([r])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        IrqFlags(
+            (0u8..=7)
+                .filter(|i| (b >> i) & 0x1 != 0)
+                .map(IrqFlag::from)
+                .collect(),
+        )
+    }
 }
 
 // RegModemConfig1
