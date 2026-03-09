@@ -102,10 +102,6 @@ pub trait Hal {
     fn poll_interrupts(&mut self) -> Result<()>;
 }
 
-pub trait RadioHal<T: Hal> {
-    fn new(hal: T) -> Self;
-}
-
 //////////////////////////////////////////
 /// Raspberry Pi HAL impl
 ///

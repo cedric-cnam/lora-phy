@@ -153,7 +153,7 @@ mod regs;
 use std::fmt;
 
 use hal::RpiHal;
-use ral::Sx1276;
+use ral::{Ral, Sx1276};
 
 #[derive(Debug)]
 pub enum Error {

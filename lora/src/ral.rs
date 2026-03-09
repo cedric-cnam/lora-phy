@@ -18,7 +18,7 @@
 use std::fmt;
 use std::{thread, time};
 
-use crate::hal::{self, Hal, RadioHal};
+use crate::hal::{self, Hal};
 use crate::pinout;
 use crate::regs::{self, *};
 
@@ -59,13 +59,11 @@ pub struct Sx1276Hal<T: Hal> {
     hal: T,
 }
 
-impl<T: Hal> RadioHal<T> for Sx1276Hal<T> {
+impl<T: Hal> Sx1276Hal<T> {
     fn new(hal: T) -> Self {
         Sx1276Hal { hal }
     }
-}
 
-impl<T: Hal> Sx1276Hal<T> {
     pub fn version() -> u8 {
         SX1276_VERSION
     }
@@ -107,48 +105,28 @@ impl<T: Hal> Sx1276Hal<T> {
 
 /* Functions that go here are ral_ */
 
+pub trait Ral<T: Hal> {
+    fn new(hal: T) -> Self;
+    fn reset(&mut self) -> Result<()>;
+    fn init(&mut self) -> Result<()>;
+    fn set_pkt_type(&mut self) -> Result<()>;
+    fn get_pkt_type(&mut self) -> Result<()>;
+}
+
 pub struct Sx1276<T: Hal> {
     hal: Sx1276Hal<T>,
 }
 
 impl<T: Hal> Sx1276<T> {
-    pub fn new(hal: T) -> Self {
-        // wrap the provided base HAL with chip-specific impl of primitives
-        let hal = Sx1276Hal::new(hal);
-        Sx1276 { hal }
-    }
-
-    pub fn reset(&mut self) {
-        self.hal.reset();
-    }
-
-    pub fn init(&mut self) {
-        self.hal.dio_irq_attach();
-    }
-
-    fn read_register<R, const L: usize>(&mut self) -> Result<R>
-    where
-        R: Register<L>,
-    {
+    fn read_register<R: Register<L>, const L: usize>(&mut self) -> Result<R> {
         let bytes = self.hal.read(R::ADDRESS)?;
         Ok(R::decode(&bytes))
     }
 
-    fn write_register<R, const L: usize>(&mut self, reg: R) -> Result<()>
-    where
-        R: Register<L>,
-    {
+    fn write_register<R: Register<L>, const L: usize>(&mut self, reg: R) -> Result<()> {
         let bytes = reg.encode()?;
         self.hal.write(R::ADDRESS, &bytes)?;
         Ok(())
-    }
-
-    fn get_pkt_type(&mut self) -> Result<()> {
-        todo!()
-    }
-
-    fn set_pkt_type(&mut self) -> Result<()> {
-        todo!()
     }
 
     fn init_reg_defaults(&mut self) -> Result<()> {
@@ -171,5 +149,31 @@ impl<T: Hal> Sx1276<T> {
             map_preamble_detect: false,
         })?;
         Ok(())
+    }
+}
+
+impl<T: Hal> Ral<T> for Sx1276<T> {
+    fn new(hal: T) -> Self {
+        // wrap the provided base HAL with chip-specific impl of primitives
+        let hal = Sx1276Hal::new(hal);
+        Sx1276 { hal }
+    }
+
+    fn reset(&mut self) -> Result<()> {
+        self.hal.reset()?;
+        Ok(())
+    }
+
+    fn init(&mut self) -> Result<()> {
+        self.hal.dio_irq_attach();
+        todo!()
+    }
+
+    fn set_pkt_type(&mut self) -> Result<()> {
+        todo!()
+    }
+
+    fn get_pkt_type(&mut self) -> Result<()> {
+        todo!()
     }
 }
