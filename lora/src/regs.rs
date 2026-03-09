@@ -430,6 +430,74 @@ impl Register<1> for Lna {
     }
 }
 
+// RegFifoAddrPtr
+
+#[derive(Clone, Copy, Debug)]
+pub struct FifoAddrPtr(pub u8); // 1 bytes
+
+impl Register<1> for FifoAddrPtr {
+    const ADDRESS: RegAddress = RegAddress::FifoAddrPtr;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([self.0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        FifoAddrPtr(bytes[0])
+    }
+}
+
+// RegFifoTxBaseAddr
+
+#[derive(Clone, Copy, Debug)]
+pub struct FifoTxBaseAddr(pub u8); // 1 bytes
+
+impl Register<1> for FifoTxBaseAddr {
+    const ADDRESS: RegAddress = RegAddress::FifoTxBaseAddr;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([self.0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        FifoTxBaseAddr(bytes[0])
+    }
+}
+
+// RegFifoRxBaseAddr
+
+#[derive(Clone, Copy, Debug)]
+pub struct FifoRxBaseAddr(pub u8); // 1 bytes
+
+impl Register<1> for FifoRxBaseAddr {
+    const ADDRESS: RegAddress = RegAddress::FifoRxBaseAddr;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([self.0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        FifoRxBaseAddr(bytes[0])
+    }
+}
+
+// RegFifoRxCurrentAddr
+
+#[derive(Clone, Copy, Debug)]
+pub struct FifoRxCurrentAddr(pub u8); // 1 bytes
+
+impl Register<1> for FifoRxCurrentAddr {
+    const ADDRESS: RegAddress = RegAddress::FifoRxCurrentAddr;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([self.0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        FifoRxCurrentAddr(bytes[0])
+    }
+}
+
 // RegIrqFlags
 
 #[derive(Clone, Copy, Debug)]
@@ -460,14 +528,12 @@ impl IrqFlag {
     }
 }
 
-pub struct IrqFlags(pub Vec<IrqFlag>);
-
-impl Register<1> for IrqFlags {
+impl Register<1> for Vec<IrqFlag> {
     const ADDRESS: RegAddress = RegAddress::IrqFlags;
 
     fn encode(self) -> Result<[u8; 1]> {
         let mut r: u8 = 0;
-        for f in self.0 {
+        for f in self {
             r |= 0x1 << (f as u8);
         }
         Ok([r])
@@ -475,12 +541,82 @@ impl Register<1> for IrqFlags {
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let b = bytes[0];
-        IrqFlags(
-            (0u8..=7)
-                .filter(|i| (b >> i) & 0x1 != 0)
-                .map(IrqFlag::from)
-                .collect(),
-        )
+        (0u8..=7)
+            .filter(|i| (b >> i) & 0x1 != 0)
+            .map(IrqFlag::from)
+            .collect()
+    }
+}
+
+impl From<IrqFlags> for Vec<IrqFlag> {
+    fn from(value: IrqFlags) -> Self {
+        let bytes = IrqFlags::encode(value).unwrap();
+        Vec::<IrqFlag>::decode(&bytes)
+    }
+}
+
+impl From<Vec<IrqFlag>> for IrqFlags {
+    fn from(value: Vec<IrqFlag>) -> Self {
+        let bytes = Vec::<IrqFlag>::encode(value).unwrap();
+        IrqFlags::decode(&bytes)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct IrqFlags {
+    pub rx_timeout: bool,          // 7
+    pub rx_done: bool,             // 6
+    pub payload_crc_error: bool,   // 5
+    pub valid_header: bool,        // 4
+    pub tx_done: bool,             // 3
+    pub cad_done: bool,            // 2
+    pub fhss_change_channel: bool, // 1
+    pub cad_detected: bool,        // 0
+}
+
+impl Register<1> for IrqFlags {
+    const ADDRESS: RegAddress = RegAddress::IrqFlags;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.rx_timeout as u8) << 7
+            | (self.rx_done as u8) << 6
+            | (self.payload_crc_error as u8) << 5
+            | (self.valid_header as u8) << 4
+            | (self.tx_done as u8) << 3
+            | (self.cad_done as u8) << 2
+            | (self.fhss_change_channel as u8) << 1
+            | (self.cad_detected as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        IrqFlags {
+            rx_timeout: (b >> 7) & 0x1 != 0,
+            rx_done: (b >> 6) & 0x1 != 0,
+            payload_crc_error: (b >> 5) & 0x1 != 0,
+            valid_header: (b >> 4) & 0x1 != 0,
+            tx_done: (b >> 3) & 0x1 != 0,
+            cad_done: (b >> 2) & 0x1 != 0,
+            fhss_change_channel: (b >> 1) & 0x1 != 0,
+            cad_detected: (b >> 0) & 0x1 != 0,
+        }
+    }
+}
+
+// RegRxNbBytes
+
+#[derive(Clone, Copy, Debug)]
+pub struct RxNbBytes(pub usize); // 1 bytes
+
+impl Register<1> for RxNbBytes {
+    const ADDRESS: RegAddress = RegAddress::RxNbBytes;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([self.0 as u8])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RxNbBytes(bytes[0] as usize)
     }
 }
 
