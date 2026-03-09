@@ -13,6 +13,7 @@ const DEFAULT_POWER: u8          = 14;
 const DEFAULT_PAYLOAD_LEN: usize = 12;
 const DEFAULT_WAIT_MS: u64       = 41_000;
 const DEFAULT_NBPKT: u32         = 1000;
+const DEFAULT_DEV_ID: u16        = 0x0001;
 
 // ── Sync word ──────────────────────────────────────────────────────────
 // 0x34 = LoRaWAN public  → gateway le voit
@@ -22,6 +23,12 @@ const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
 const BW_KHZ: u32       = 125;
 const CODING_RATE: u8    = 1;   // CR 4/5
 const PREAMBLE_LEN: u16  = 8;
+
+// ── Header d'identification dans le payload ────────────────────────────
+// Structure: [MAGIC 2B] [DEV_ID 2B] [PKT_COUNT 4B] [random...]
+//             0xCA 0xFE   variable     big-endian
+const MAGIC: [u8; 2] = [0xCA, 0xFE];
+const HEADER_LEN: usize = 2 + 2 + 4;  // MAGIC(2) + DEV_ID(2) + PKT_COUNT(4) = 8
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -66,6 +73,27 @@ fn compute_time_on_air_ms(
     ((n_preamble + n_payload) * t_sym_ms).ceil() as u64
 }
 
+/// Construit le payload avec header identifiant + compteur + random
+fn build_payload(dev_id: u16, pkt_count: u32, total_len: usize, rng: &mut impl Rng) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(total_len);
+
+    // Header : MAGIC (2B) + DEV_ID (2B) + PKT_COUNT (4B)
+    payload.extend_from_slice(&MAGIC);
+    payload.extend_from_slice(&dev_id.to_be_bytes());
+    payload.extend_from_slice(&pkt_count.to_be_bytes());
+
+    // Remplir le reste avec des octets aléatoires
+    let random_len = total_len.saturating_sub(HEADER_LEN);
+    for _ in 0..random_len {
+        payload.push(rng.gen());
+    }
+
+    // Tronquer si total_len < HEADER_LEN (petit payload)
+    payload.truncate(total_len);
+
+    payload
+}
+
 // ── Configuration CLI ──────────────────────────────────────────────────
 
 struct AppConfig {
@@ -76,6 +104,7 @@ struct AppConfig {
     wait_ms: u64,
     nb_pkt: u32,
     jammer: bool,
+    dev_id: u16,
     log_file: Option<String>,
 }
 
@@ -83,7 +112,8 @@ fn print_usage() {
     println!("Usage: phy_dev [OPTIONS]");
     println!();
     println!("Envoie des paquets LoRa bruts (couche PHY) sans join LoRaWAN.");
-    println!("La gateway reçoit les paquets si même freq/SF/BW/sync_word.");
+    println!("Chaque payload contient un header [CAFE][DEV_ID][PKT_COUNT]");
+    println!("pour identifier l'ED côté gateway.");
     println!();
     println!("OPTIONS:");
     println!("  --sf <7-12>         Spreading Factor                (défaut: {})", DEFAULT_SF);
@@ -92,9 +122,20 @@ fn print_usage() {
     println!("  --payload <1-255>   Taille payload bytes            (défaut: {})", DEFAULT_PAYLOAD_LEN);
     println!("  --wait <ms>         Attente entre TX en ms          (défaut: {})", DEFAULT_WAIT_MS);
     println!("  --nbpkt <n>         Arrêt après n paquets           (défaut: {})", DEFAULT_NBPKT);
+    println!("  --devid <0-65535>   Identifiant du device           (défaut: {})", DEFAULT_DEV_ID);
     println!("  --log <fichier>     Active les logs CSV");
     println!("  --jammer            Mode jammer: wait=0, boucle infinie");
     println!("  --help              Affiche cette aide");
+    println!();
+    println!("PAYLOAD FORMAT:");
+    println!("  Bytes 0-1:  MAGIC  = 0xCAFE (signature fixe)");
+    println!("  Bytes 2-3:  DEV_ID = identifiant du device (big-endian)");
+    println!("  Bytes 4-7:  PKT_COUNT = compteur de paquet (big-endian)");
+    println!("  Bytes 8+:   données aléatoires");
+    println!();
+    println!("FILTRAGE PYTHON:");
+    println!("  raw = base64.b64decode(pkt['data'])");
+    println!("  is_mine = raw[:2] == b'\\xCA\\xFE' and raw[2:4] == b'\\x00\\x01'");
 }
 
 fn parse_args() -> AppConfig {
@@ -107,6 +148,7 @@ fn parse_args() -> AppConfig {
         wait_ms: DEFAULT_WAIT_MS,
         nb_pkt: DEFAULT_NBPKT,
         jammer: false,
+        dev_id: DEFAULT_DEV_ID,
         log_file: None,
     };
 
@@ -119,6 +161,7 @@ fn parse_args() -> AppConfig {
             "--payload" => { i += 1; config.payload_len = args[i].parse().expect("Payload invalide"); }
             "--wait"    => { i += 1; config.wait_ms = args[i].parse().expect("Wait invalide"); }
             "--nbpkt"   => { i += 1; config.nb_pkt = args[i].parse().expect("Nb pkt invalide"); }
+            "--devid"   => { i += 1; config.dev_id = args[i].parse().expect("DEV_ID invalide"); }
             "--log"     => { i += 1; config.log_file = Some(args[i].clone()); }
             "--jammer"  => { config.jammer = true; }
             "--help" | "-h" => { print_usage(); std::process::exit(0); }
@@ -130,7 +173,16 @@ fn parse_args() -> AppConfig {
         }
         i += 1;
     }
+
     if config.jammer { config.wait_ms = 0; }
+
+    // Avertir si payload trop petit pour contenir le header complet
+    if config.payload_len < HEADER_LEN {
+        eprintln!("⚠ payload ({} B) < header ({} B) : le header sera tronqué !",
+            config.payload_len, HEADER_LEN);
+        eprintln!("  Minimum recommandé : --payload {}", HEADER_LEN);
+    }
+
     config
 }
 
@@ -149,7 +201,7 @@ pub fn main() -> Result<(), lora::Error> {
 
     // ── Init radio — pas de join, pas de LoRaWAN, PHY direct ──
     let mut lora = Lora::new(Configs {
-        sync_word: LORAWAN_PUBLIC_SYNC_WORD,  // 0x34 → visible par la gateway
+        sync_word: LORAWAN_PUBLIC_SYNC_WORD,
         frf: Frf { freq: config.freq },
         modem_config1: ModemConfig1 {
             bw: Bandwidth::KHz125,
@@ -191,6 +243,8 @@ pub fn main() -> Result<(), lora::Error> {
         config.sf, config.freq as f64 / 1e6, config.power, config.payload_len);
     println!("  BW=125kHz  |  CR=4/5  |  sync=0x{:02X}  |  CRC=on",
         LORAWAN_PUBLIC_SYNC_WORD);
+    println!("  DEV_ID=0x{:04X}  |  MAGIC=0x{:02X}{:02X}",
+        config.dev_id, MAGIC[0], MAGIC[1]);
     println!("  ToA={} ms  |  timeout={} ms  |  wait={} ms",
         toa_ms, tx_timeout.as_millis(), config.wait_ms);
     if !config.jammer {
@@ -200,6 +254,7 @@ pub fn main() -> Result<(), lora::Error> {
         Some(f) => println!("  Log: {}", f),
         None    => println!("  Log: désactivé"),
     }
+    println!("  Header: [CAFE][{:04X}][pkt_count_4B][random...]", config.dev_id);
     println!("──────────────────────────────────────────");
 
     // ── Fichier CSV ──
@@ -210,7 +265,7 @@ pub fn main() -> Result<(), lora::Error> {
     if let Some(ref mut f) = file {
         if f.metadata().map(|m| m.len() == 0).unwrap_or(true) {
             writeln!(f,
-                "event,timestamp,pkt_count,sf,power_dbm,freq_hz,\
+                "event,timestamp,dev_id,pkt_count,sf,power_dbm,freq_hz,\
                  payload_len,toa_ms,tx_duration_ms,status,payload_hex"
             ).unwrap();
         }
@@ -228,8 +283,11 @@ pub fn main() -> Result<(), lora::Error> {
             break Ok(());
         }
 
-        let payload: Vec<u8> = (0..config.payload_len).map(|_| rng.gen()).collect();
         pkt_count += 1;
+
+        // Construire le payload avec header identifiant
+        let payload = build_payload(config.dev_id, pkt_count, config.payload_len, &mut rng);
+
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
 
         // Transmission bloquante (attend TxDone sur DIO0)
@@ -247,15 +305,15 @@ pub fn main() -> Result<(), lora::Error> {
         };
 
         println!(
-            "[pkt #{:>5}] {} | TX {:>5}ms | {}",
-            pkt_count, timestamp, tx_duration_ms, status
+            "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:>5}ms | {}",
+            pkt_count, timestamp, config.dev_id, tx_duration_ms, status
         );
 
         // Log CSV
         if let Some(ref mut f) = file {
             let hex: String = payload.iter().map(|b| format!("{:02X}", b)).collect();
-            writeln!(f, "TX,{},{},{},{},{},{},{},{},{},{}",
-                timestamp, pkt_count, config.sf, config.power,
+            writeln!(f, "TX,{},0x{:04X},{},{},{},{},{},{},{},{},{}",
+                timestamp, config.dev_id, pkt_count, config.sf, config.power,
                 config.freq, config.payload_len, toa_ms,
                 tx_duration_ms, status, hex
             ).unwrap();
