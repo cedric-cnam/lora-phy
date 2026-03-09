@@ -152,8 +152,8 @@ mod regs;
 
 use std::fmt;
 
-use hal::RpiHal as Hal;
-use ral::Sx1276 as Radio;
+use hal::RpiHal;
+use ral::Sx1276;
 
 #[derive(Debug)]
 pub enum Error {
@@ -185,13 +185,13 @@ impl From<hal::Error> for Error {
 type Result<T> = std::result::Result<T, Error>;
 
 pub struct Lora {
-    radio: Radio,
+    radio: Sx1276<RpiHal>,
 }
 
 impl Lora {
     pub fn new() -> Result<Lora> {
-        let hal = Hal::init()?;
-        let radio = Radio::new(hal);
+        let hal = RpiHal::init()?;
+        let radio = Sx1276::new(hal);
         Ok(Lora { radio })
     }
 }

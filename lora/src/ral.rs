@@ -16,8 +16,10 @@
 // Radio Abstraction Layer
 
 use std::fmt;
+use std::{thread, time};
 
-use crate::hal;
+use crate::hal::{self, Hal, RadioHal};
+use crate::pinout;
 use crate::regs::{self, *};
 
 #[derive(Debug)]
@@ -49,16 +51,70 @@ impl From<regs::Error> for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-/* Functions that go here are ral_ */
+/* Functions that go here are sx127x_hal_ */
 
-pub struct Sx1276 {
-    hal: hal::Sx1276Hal,
+const SX1276_VERSION: u8 = 0x12;
+
+pub struct Sx1276Hal<T: Hal> {
+    hal: T,
 }
 
-impl Sx1276 {
-    pub fn new(hal: hal::RpiHal) -> Self {
+impl<T: Hal> RadioHal<T> for Sx1276Hal<T> {
+    fn new(hal: T) -> Self {
+        Sx1276Hal { hal }
+    }
+}
+
+impl<T: Hal> Sx1276Hal<T> {
+    pub fn version() -> u8 {
+        SX1276_VERSION
+    }
+
+    pub fn dio_irq_attach(&mut self) {
+        todo!()
+    }
+
+    pub fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<()> {
+        self.hal.gpio_set_value(pinout::NSS, 0)?;
+        self.hal.spi_write(&[addr as u8 | 0x80])?;
+        self.hal.spi_write(data)?;
+        self.hal.gpio_set_value(pinout::NSS, 1)?;
+        Ok(())
+    }
+
+    pub fn read<const L: usize>(&mut self, addr: RegAddress) -> Result<[u8; L]> {
+        let mut buffer = [0u8; L];
+        self.hal.gpio_set_value(pinout::NSS, 0)?;
+        self.hal.spi_write(&[addr as u8 & !0x80])?;
+        self.hal.spi_read(&mut buffer)?;
+        self.hal.gpio_set_value(pinout::NSS, 1)?;
+        Ok(buffer)
+    }
+
+    pub fn reset(&mut self) -> Result<()> {
+        self.hal.gpio_init_out(pinout::NRESET, 0)?;
+        thread::sleep(time::Duration::from_micros(1000));
+        self.hal.gpio_init_in(
+            pinout::NRESET,
+            hal::PullMode::Off,
+            hal::IrqMode::Disabled,
+            None,
+        )?;
+        thread::sleep(time::Duration::from_micros(6000));
+        Ok(())
+    }
+}
+
+/* Functions that go here are ral_ */
+
+pub struct Sx1276<T: Hal> {
+    hal: Sx1276Hal<T>,
+}
+
+impl<T: Hal> Sx1276<T> {
+    pub fn new(hal: T) -> Self {
         // wrap the provided base HAL with chip-specific impl of primitives
-        let hal = hal::Sx1276Hal::new(hal);
+        let hal = Sx1276Hal::new(hal);
         Sx1276 { hal }
     }
 
