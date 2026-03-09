@@ -359,6 +359,8 @@ impl Lora {
     /// Transmission bloquante : envoie le payload et attend que TxDone
     /// soit signalé sur DIO0, puis repasse en Standby.
     /// Retourne le nombre d'octets envoyés, ou Err en cas de timeout.
+    // voir transmit_blocking dans lora/src/lib.rs
+
     pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<usize> {
         let len = self.transmit(payload)?;
 
