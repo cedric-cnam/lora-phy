@@ -98,6 +98,7 @@ cd /chemin/destination/
 
 ## Exemples
 
+```text
 # Envoi standard : 100 paquets, SF7, 868.1 MHz
 ./phy_dev --nbpkt 100
 
@@ -106,7 +107,7 @@ cd /chemin/destination/
 
 # Mode jammer
 ./phy_dev --jammer --sf 7 --power 17
-
+```
 
 
 ## Auteur des modifications
