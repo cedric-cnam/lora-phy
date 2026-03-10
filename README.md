@@ -47,15 +47,6 @@ Offset : 0 1 2 3 4 5 6 7 8 ...
 - Target de cross-compilation installée :
 
 ```bash
-rustup target add aarch64-unknown-linux-gnu
-
-
-
-## Prérequis
-
-- [Rust](https://www.rust-lang.org/tools/install) (édition 2021 ou supérieure)
-- Target de cross-compilation installée :
-  ```bash
   rustup target add aarch64-unknown-linux-gnu
 ```
 - Un Raspberry Pi accessible en SSH
