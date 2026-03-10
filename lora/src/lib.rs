@@ -158,6 +158,7 @@ use ral::{Ral, Sx1276};
 #[derive(Debug)]
 pub enum Error {
     HalError(hal::Error),
+    RalError(ral::Error),
     Register(regs::Error),
     UnknownTransceiver,
     PayloadCrcError,
@@ -168,6 +169,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Error::HalError(ref err) => write!(f, "HAL error: {err}"),
+            Error::RalError(ref err) => write!(f, "RAL error: {err}"),
             Error::Register(ref err) => write!(f, "Register error: {err}"),
             Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
             Error::PayloadCrcError => write!(f, "CRC error during Rx"),
@@ -182,16 +184,27 @@ impl From<hal::Error> for Error {
     }
 }
 
+impl From<ral::Error> for Error {
+    fn from(err: ral::Error) -> Self {
+        Error::RalError(err)
+    }
+}
+
 type Result<T> = std::result::Result<T, Error>;
 
-pub struct Lora {
+pub struct LoraModem {
     radio: Sx1276<RpiHal>,
 }
 
-impl Lora {
-    pub fn new() -> Result<Lora> {
+impl LoraModem {
+    pub fn init() -> Result<Self> {
         let hal = RpiHal::init()?;
-        let radio = Sx1276::new(hal);
-        Ok(Lora { radio })
+
+        let mut radio = Sx1276::new(hal);
+        radio.reset()?;
+        radio.init()?;
+        radio.set_sleep()?;
+
+        Ok(LoraModem { radio })
     }
 }

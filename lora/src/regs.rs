@@ -150,7 +150,7 @@ pub enum Mode {
     FsTx,
     Tx,
     FsRx,
-    RxContinuous,
+    Rx,
     RxSingle,
     Cad,
 }
@@ -163,16 +163,16 @@ impl Mode {
             2 => Mode::FsTx,
             3 => Mode::Tx,
             4 => Mode::FsRx,
-            5 => Mode::RxContinuous,
-            6 => Mode::RxSingle,
-            7 => Mode::Cad,
+            5 => Mode::Rx,
+            6 => Mode::RxSingle, // reserved in gfsk
+            7 => Mode::Cad,      // reserved in gfsk
             _ => unreachable!(),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct OpMode {
+pub struct LoraOpMode {
     pub long_range_mode: bool,   // 7
     pub access_shared_reg: bool, // 6
     // reserved read-only 5-4
@@ -180,7 +180,7 @@ pub struct OpMode {
     pub mode: Mode,                  // 2-0
 }
 
-impl Register<1> for OpMode {
+impl Register<1> for LoraOpMode {
     const ADDRESS: RegAddress = RegAddress::OpMode;
 
     fn encode(self) -> Result<[u8; 1]> {
@@ -192,9 +192,55 @@ impl Register<1> for OpMode {
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let b = bytes[0];
-        OpMode {
+        LoraOpMode {
             long_range_mode: (b >> 7) & 0x1 != 0,
             access_shared_reg: (b >> 6) & 0x1 != 0,
+            low_frequency_mode_on: (b >> 3) & 0x1 != 0,
+            mode: Mode::from((b >> 0) & 0x7),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum GfskModulationType {
+    Fsk,
+    Ook,
+}
+
+impl GfskModulationType {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => GfskModulationType::Fsk,
+            1 => GfskModulationType::Ook,
+            _ => unreachable!(), // 3 and 4 reserved
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GfskOpMode {
+    pub long_range_mode: bool,               // 7
+    pub modulation_type: GfskModulationType, // 6-5
+    // reserved read-only 4
+    pub low_frequency_mode_on: bool, // 3
+    pub mode: Mode,                  // 2-0
+}
+
+impl Register<1> for GfskOpMode {
+    const ADDRESS: RegAddress = RegAddress::OpMode;
+
+    fn encode(self) -> Result<[u8; 1]> {
+        Ok([(self.long_range_mode as u8) << 7
+            | (self.modulation_type as u8) << 5
+            | (self.long_range_mode as u8) << 3
+            | (self.mode as u8) << 0])
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let b = bytes[0];
+        GfskOpMode {
+            long_range_mode: (b >> 7) & 0x1 != 0,
+            modulation_type: GfskModulationType::from((b >> 5) & 0x3),
             low_frequency_mode_on: (b >> 3) & 0x1 != 0,
             mode: Mode::from((b >> 0) & 0x7),
         }
@@ -904,15 +950,31 @@ impl Dio5 {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub enum MapPreambleDetect {
+    Rssi,
+    PreambleDetect,
+}
+
+impl MapPreambleDetect {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => MapPreambleDetect::Rssi,
+            1 => MapPreambleDetect::PreambleDetect,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct DioMapping {
-    pub dio0_mapping: Dio0,        // 7-6   1st byte
-    pub dio1_mapping: Dio1,        // 5-4   1st byte
-    pub dio2_mapping: Dio2,        // 3-2   1st byte
-    pub dio3_mapping: Dio3,        // 1-0   1st byte
-    pub dio4_mapping: Dio4,        // 7-6   2nd byte
-    pub dio5_mapping: Dio5,        // 5-4   2nd byte
-    pub reserved: u8,              // 3-1   2nd byte
-    pub map_preamble_detect: bool, // 0     2nd byte
+    pub dio0_mapping: Dio0, // 7-6   1st byte
+    pub dio1_mapping: Dio1, // 5-4   1st byte
+    pub dio2_mapping: Dio2, // 3-2   1st byte
+    pub dio3_mapping: Dio3, // 1-0   1st byte
+    pub dio4_mapping: Dio4, // 7-6   2nd byte
+    pub dio5_mapping: Dio5, // 5-4   2nd byte
+    // reserved rw retain 0 // 3-1   2nd byte
+    pub map_preamble_detect: MapPreambleDetect, // 0     2nd byte
 }
 
 impl Register<2> for DioMapping {
@@ -926,7 +988,7 @@ impl Register<2> for DioMapping {
                 | (self.dio3_mapping as u8) << 0,
             (self.dio4_mapping as u8) << 6
             | (self.dio5_mapping as u8) << 4
-            | (0x0 as u8) << 1 // reserved. Retain default value of 0
+            | (0x0 as u8) << 1 // reserved rw retain 0
             | (self.map_preamble_detect as u8) << 0,
         ])
     }
@@ -940,8 +1002,8 @@ impl Register<2> for DioMapping {
             dio3_mapping: Dio3::from((b0 >> 0) & 0x3),
             dio4_mapping: Dio4::from((b1 >> 6) & 0x3),
             dio5_mapping: Dio5::from((b1 >> 4) & 0x3),
-            reserved: (b1 >> 1) & 0x7,
-            map_preamble_detect: b1 & (1 << 0) != 0,
+            // reserved: (b1 >> 1) & 0x7,
+            map_preamble_detect: MapPreambleDetect::from((b1 >> 0) & 0x1),
         }
     }
 }

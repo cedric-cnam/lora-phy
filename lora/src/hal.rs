@@ -17,10 +17,11 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::time::Duration;
 
 use rppal::{gpio, spi};
 
-use crate::pinout;
+use crate::pinout as pins;
 
 #[derive(Debug)]
 pub enum Error {
@@ -81,25 +82,25 @@ pub trait Hal {
     fn spi_read(&mut self, buffer: &mut [u8]) -> Result<()>;
 
     fn gpio_init_out(&mut self, pin: u8, value: u8) -> Result<()>;
-    fn gpio_init_in(
-        &mut self,
-        pin: u8,
-        pull_mode: PullMode,
-        irq_mode: IrqMode,
-        callback: Option<fn()>,
-    ) -> Result<()>;
+    fn gpio_init_in(&mut self, pin: u8, pull_mode: PullMode, irq_mode: IrqMode) -> Result<()>;
     fn gpio_irq_deinit(&mut self) -> Result<()>;
 
-    fn gpio_irq_attach(&mut self, pin: u8, callback: Option<fn()>) -> Result<()>;
+    fn gpio_irq_attach(&mut self, pin: u8) -> Result<()>;
     fn gpio_irq_detach(&mut self, pin: u8) -> Result<()>;
 
-    fn gpio_irq_enable(&mut self);
-    fn gpio_irq_disable(&mut self);
+    // With sync irq mgmt no need for this, irq blocking is managed externally with poll
+    // Originally, only used for safe concurrent access (read/write) to downlink fifo buffer
+    // fn gpio_irq_enable(&mut self);
+    // fn gpio_irq_disable(&mut self);
 
     fn gpio_set_value(&mut self, pin: u8, value: u8) -> Result<()>;
     fn gpio_get_value(&mut self, pin: u8) -> Result<u8>;
 
-    fn poll_interrupts(&mut self) -> Result<()>;
+    fn poll_interrupts(
+        &mut self,
+        reset_pending: bool,
+        timeout: Option<Duration>,
+    ) -> Result<Option<u8>>;
 }
 
 //////////////////////////////////////////
@@ -109,8 +110,6 @@ pub trait Hal {
 struct InputPin {
     internal: gpio::InputPin,
     irq_mode: IrqMode,
-    callback: Option<fn()>,
-    pending: bool,
 }
 
 struct OutputPin {
@@ -122,7 +121,6 @@ pub struct RpiHal {
     gpio: gpio::Gpio,
     output_pins: HashMap<u8, OutputPin>,
     input_pins: HashMap<u8, InputPin>,
-    block_irqs: bool,
 }
 
 impl RpiHal {
@@ -137,26 +135,15 @@ impl RpiHal {
             gpio: gpio::Gpio::new()?,
             output_pins: HashMap::new(),
             input_pins: HashMap::new(),
-            block_irqs: false,
         };
 
-        rpi.gpio_init_out(pinout::NSS, 1)?;
-        rpi.gpio_init_in(pinout::DIO0, PullMode::Down, IrqMode::RisingEdge, None)?;
-        rpi.gpio_init_in(pinout::DIO1, PullMode::Down, IrqMode::Both, None)?;
-        rpi.gpio_init_in(pinout::DIO2, PullMode::Down, IrqMode::RisingEdge, None)?;
-        rpi.gpio_init_in(pinout::NRESET, PullMode::Off, IrqMode::Disabled, None)?;
+        rpi.gpio_init_out(pins::NSS, 1)?;
+        rpi.gpio_init_in(pins::DIO_0, PullMode::Down, IrqMode::RisingEdge)?;
+        rpi.gpio_init_in(pins::DIO_1, PullMode::Down, IrqMode::Both)?;
+        rpi.gpio_init_in(pins::DIO_2, PullMode::Down, IrqMode::RisingEdge)?;
+        rpi.gpio_init_in(pins::NRST, PullMode::Off, IrqMode::Disabled)?;
 
         Ok(rpi)
-    }
-
-    fn gpio_irq_handler(&mut self, pin: u8) {
-        if let Some(pin) = self.input_pins.get_mut(&pin) {
-            if self.block_irqs {
-                pin.pending = true;
-            } else if let Some(callback) = &pin.callback {
-                callback();
-            }
-        }
     }
 }
 
@@ -207,26 +194,15 @@ impl Hal for RpiHal {
 
     // only NRST reset
     // Always works. Overwrites any previous pin config.
-    fn gpio_init_in(
-        &mut self,
-        pin: u8,
-        pull_mode: PullMode,
-        irq_mode: IrqMode,
-        callback: Option<fn()>,
-    ) -> Result<()> {
+    fn gpio_init_in(&mut self, pin: u8, pull_mode: PullMode, irq_mode: IrqMode) -> Result<()> {
         self.output_pins.remove(&pin); // drop (reset) if was prev init as output
         let mut pin = self.gpio.get(pin)?.into_input();
         pin.set_bias(pull_mode.into());
-        if let Some(_) = &callback {
-            pin.set_interrupt(irq_mode.into(), None)?;
-        }
         self.input_pins.insert(
             pin.pin(),
             InputPin {
                 internal: pin,
                 irq_mode,
-                callback,
-                pending: false,
             },
         );
         Ok(())
@@ -235,17 +211,15 @@ impl Hal for RpiHal {
     fn gpio_irq_deinit(&mut self) -> Result<()> {
         for pin in self.input_pins.values_mut() {
             pin.internal.clear_interrupt()?;
-            pin.callback = None;
         }
         Ok(())
     }
 
     // DIO0 DIO1 DIO2
     // Only works for input pins.
-    fn gpio_irq_attach(&mut self, pin: u8, callback: Option<fn()>) -> Result<()> {
+    fn gpio_irq_attach(&mut self, pin: u8) -> Result<()> {
         if let Some(pin) = self.input_pins.get_mut(&pin) {
             pin.internal.set_interrupt(pin.irq_mode.into(), None)?;
-            pin.callback = callback;
             Ok(())
         } else if self.output_pins.contains_key(&pin) {
             Err(Error::GpioModeMismatch)
@@ -256,26 +230,9 @@ impl Hal for RpiHal {
 
     fn gpio_irq_detach(&mut self, pin: u8) -> Result<()> {
         if let Some(pin) = self.input_pins.get_mut(&pin) {
-            pin.internal.clear_async_interrupt()?;
-            pin.callback = None;
+            pin.internal.clear_interrupt()?;
         }
         Ok(())
-    }
-
-    fn gpio_irq_enable(&mut self) {
-        self.block_irqs = false;
-        for pin in self.input_pins.values_mut() {
-            if let Some(callback) = &pin.callback
-                && pin.pending
-            {
-                callback();
-                pin.pending = false;
-            }
-        }
-    }
-
-    fn gpio_irq_disable(&mut self) {
-        self.block_irqs = true;
     }
 
     // only NSS for reset purposes
@@ -304,11 +261,15 @@ impl Hal for RpiHal {
         Ok(value)
     }
 
-    fn poll_interrupts(&mut self) -> Result<()> {
+    fn poll_interrupts(
+        &mut self,
+        reset_pending: bool,
+        timeout: Option<Duration>,
+    ) -> Result<Option<u8>> {
         let pins: Vec<&gpio::InputPin> = self.input_pins.values().map(|p| &p.internal).collect();
-        if let Some((pin, _)) = self.gpio.poll_interrupts(&pins, false, None)? {
-            self.gpio_irq_handler(pin.pin());
-        };
-        Ok(())
+        match self.gpio.poll_interrupts(&pins, reset_pending, timeout)? {
+            Some((pin, _)) => Ok(Some(pin.pin())),
+            None => Ok(None), // timeout
+        }
     }
 }
