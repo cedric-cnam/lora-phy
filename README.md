@@ -18,12 +18,10 @@ Ce fork ajoute les fonctionnalités suivantes par rapport au dépôt original :
 ```text
 
 code/
-├── lora/ # Crate Rust — driver SX1276
+├── lora/ # Lib Rust — driver SX1276
 │ └── src/lib.rs # transmit_blocking(), TxTimeout
 ├── phy_dev/ # Application TX LoRa PHY (sans join LoRaWAN)
 │ └── src/main.rs # boucle d'envoi avec header CAFE
-└── stat_python/ # Post-traitement Python
-└── pdr.py # calcul PDR + filtrage par device
 ```
 
 ## Format du payload
