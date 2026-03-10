@@ -103,7 +103,7 @@ cd /chemin/destination/
 
 ## Auteur des modifications
 
-Olivier — [olivier.maire2.auditeur@lecnam.net](mailto:olivier.maire2.auditeur@lecnam.net)
+Oliver791
 
 ## Licence
 
