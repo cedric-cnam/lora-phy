@@ -14,8 +14,8 @@
 //
 
 // SX1276 - Raspberry Pi connections (BCM GPIO pin numbers)
-pub const NRESET: u8 = 17; // Reset trigger input
-pub const DIO0: u8 = 4; // Digital I/O, software configured
-pub const DIO1: u8 = 23; // Digital I/O, software configured
-pub const DIO2: u8 = 24; // Digital I/O, software configured
+pub const NRST: u8 = 17; // Reset trigger input
+pub const DIO_0: u8 = 4; // Digital I/O, software configured
+pub const DIO_1: u8 = 23; // Digital I/O, software configured
+pub const DIO_2: u8 = 24; // Digital I/O, software configured
 pub const NSS: u8 = 25; // SPI Chip select input
