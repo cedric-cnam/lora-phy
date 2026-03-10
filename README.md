@@ -81,6 +81,7 @@ cd /chemin/destination/
 
 ## Options disponibles
 
+```text
 ┌──────────────────┬────────────────────────────────────────┬───────────┐
 │ Option           │ Description                            │ Défaut    │
 ├──────────────────┼────────────────────────────────────────┼───────────┤
@@ -94,7 +95,7 @@ cd /chemin/destination/
 │ --log <fichier>  │ Active les logs CSV                     │ désactivé │
 │ --jammer         │ Mode jammer (wait=0, boucle infinie)    │ désactivé │
 └──────────────────┴────────────────────────────────────────┴───────────┘
-
+```
 ## Exemples
 
 ```text
