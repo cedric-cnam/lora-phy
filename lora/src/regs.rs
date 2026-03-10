@@ -98,17 +98,17 @@ pub enum RegAddress {
     SyncWord = 0x39,        //
     HighBwOptimize2,        //
     InvertIQ2,              //
-    DioMapping1 = 0x40,     //
-    DioMapping2,            //
-    Version,                //
-    Tcxo = 0x4B,            //
-    PaDac,                  //
-    FormerTemp = 0x5B,      // Stored temperature during the former IQ Calibration
-    AgcRef = 0x61,          //
-    AgcThresh1,             //
-    AgcThresh2,             //
-    AgcThresh3,             //
-    Pll = 0x70,             //
+    DioMapping = 0x40,      //
+    //DioMapping2,          // merged with DioMapping1
+    Version = 0x42,    //
+    Tcxo = 0x4B,       //
+    PaDac,             //
+    FormerTemp = 0x5B, // Stored temperature during the former IQ Calibration
+    AgcRef = 0x61,     //
+    AgcThresh1,        //
+    AgcThresh2,        //
+    AgcThresh3,        //
+    Pll = 0x70,        //
 }
 
 pub trait Register<const L: usize>: Sized {
@@ -868,37 +868,6 @@ impl Dio3 {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct DioMapping1 {
-    pub dio0_mapping: Dio0, // 7-6
-    pub dio1_mapping: Dio1, // 5-4
-    pub dio2_mapping: Dio2, // 3-2
-    pub dio3_mapping: Dio3, // 1-0
-}
-
-impl Register<1> for DioMapping1 {
-    const ADDRESS: RegAddress = RegAddress::DioMapping1;
-
-    fn encode(self) -> Result<[u8; 1]> {
-        Ok([(self.dio0_mapping as u8) << 6
-            | (self.dio1_mapping as u8) << 4
-            | (self.dio2_mapping as u8) << 2
-            | (self.dio3_mapping as u8) << 0])
-    }
-
-    fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
-        DioMapping1 {
-            dio0_mapping: Dio0::from((b >> 6) & 0x3),
-            dio1_mapping: Dio1::from((b >> 4) & 0x3),
-            dio2_mapping: Dio2::from((b >> 2) & 0x3),
-            dio3_mapping: Dio3::from((b >> 0) & 0x3),
-        }
-    }
-}
-
-// DioMapping2
-
-#[derive(Clone, Copy, Debug)]
 pub enum Dio4 {
     CadDetected,
     PllLock,
@@ -935,30 +904,44 @@ impl Dio5 {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct DioMapping2 {
-    pub dio4_mapping: Dio4,        // 7-6
-    pub dio5_mapping: Dio5,        // 5-4
-    pub reserved: u8,              // 3-1
-    pub map_preamble_detect: bool, // 0
+pub struct DioMapping {
+    pub dio0_mapping: Dio0,        // 7-6   1st byte
+    pub dio1_mapping: Dio1,        // 5-4   1st byte
+    pub dio2_mapping: Dio2,        // 3-2   1st byte
+    pub dio3_mapping: Dio3,        // 1-0   1st byte
+    pub dio4_mapping: Dio4,        // 7-6   2nd byte
+    pub dio5_mapping: Dio5,        // 5-4   2nd byte
+    pub reserved: u8,              // 3-1   2nd byte
+    pub map_preamble_detect: bool, // 0     2nd byte
 }
 
-impl Register<1> for DioMapping2 {
-    const ADDRESS: RegAddress = RegAddress::DioMapping2;
+impl Register<2> for DioMapping {
+    const ADDRESS: RegAddress = RegAddress::DioMapping;
 
-    fn encode(self) -> Result<[u8; 1]> {
-        Ok([(self.dio4_mapping as u8) << 6
+    fn encode(self) -> Result<[u8; 2]> {
+        Ok([
+            (self.dio0_mapping as u8) << 6
+                | (self.dio1_mapping as u8) << 4
+                | (self.dio2_mapping as u8) << 2
+                | (self.dio3_mapping as u8) << 0,
+            (self.dio4_mapping as u8) << 6
             | (self.dio5_mapping as u8) << 4
             | (0x0 as u8) << 1 // reserved. Retain default value of 0
-            | (self.map_preamble_detect as u8) << 0])
+            | (self.map_preamble_detect as u8) << 0,
+        ])
     }
 
-    fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
-        DioMapping2 {
-            dio4_mapping: Dio4::from((b >> 6) & 0x3),
-            dio5_mapping: Dio5::from((b >> 4) & 0x3),
-            reserved: (b >> 1) & 0x7,
-            map_preamble_detect: b & (1 << 0) != 0,
+    fn decode(bytes: &[u8; 2]) -> Self {
+        let [b0, b1] = bytes;
+        DioMapping {
+            dio0_mapping: Dio0::from((b0 >> 6) & 0x3),
+            dio1_mapping: Dio1::from((b0 >> 4) & 0x3),
+            dio2_mapping: Dio2::from((b0 >> 2) & 0x3),
+            dio3_mapping: Dio3::from((b0 >> 0) & 0x3),
+            dio4_mapping: Dio4::from((b1 >> 6) & 0x3),
+            dio5_mapping: Dio5::from((b1 >> 4) & 0x3),
+            reserved: (b1 >> 1) & 0x7,
+            map_preamble_detect: b1 & (1 << 0) != 0,
         }
     }
 }
