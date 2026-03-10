@@ -92,15 +92,12 @@ pub trait Ral<T: Hal> {
     fn new(hal: T) -> Self;
     fn reset(&mut self) -> Result<()>;
     fn init(&mut self) -> Result<()>;
-    fn set_pkt_type(&mut self, packet_type: PacketType) -> Result<()>;
-    fn get_pkt_type(&mut self) -> Result<PacketType>;
     fn set_sleep(&mut self) -> Result<()>;
 
-    fn poll_interrupts(
-        &mut self,
-        reset_pending: bool,
-        timeout: Option<time::Duration>,
-    ) -> Result<Option<u8>>;
+    fn setup_lora(&mut self) -> Result<()>;
+    fn set_dio_irq_params(&mut self) -> Result<()>;
+    fn set_pkt_payload(&mut self) -> Result<()>;
+    fn set_tx(&mut self) -> Result<()>;
 }
 
 /* Functions that go here are sx127x_hal_ */
@@ -202,87 +199,18 @@ impl<T: Hal> Sx1276<T> {
         Ok(irq_mask.into())
     }
 
-    fn get_mode(&mut self) -> Result<Mode> {
-        let op_mode: LoraOpMode = self.read_register()?;
-        Ok(op_mode.mode)
-    }
-
-    fn set_mode(&mut self, mode: Mode) -> Result<()> {
-        // The original lib overwrites the full RegOpMode with the input, practically setting to 0 everithing apart the Mode field.
-        // I don't think it is intentional, the internal call to get_op_mode may indicate an attempt to partial overwrite
-        match self.get_pkt_type()? {
-            PacketType::Lora => {
-                let mut op_mode: LoraOpMode = self.read_register()?;
-                op_mode.mode = mode;
-                self.write_register(op_mode)
-            }
-            PacketType::Gfsk | PacketType::Ook => {
-                let mut op_mode: GfskOpMode = self.read_register()?;
-                op_mode.mode = mode;
-                self.write_register(op_mode)
-            }
+    fn get_pkt_type(&mut self) -> Result<PacketType> {
+        let op_mode: GfskOpMode = self.read_register()?;
+        if op_mode.long_range_mode {
+            self.packet_type = PacketType::Lora;
+        } else if op_mode.modulation_type == GfskModulationType::Fsk {
+            self.packet_type = PacketType::Gfsk;
+            self.is_ook_on = false;
+        } else {
+            self.packet_type = PacketType::Ook;
+            self.is_ook_on = true;
         }
-    }
-
-    fn read_fifo(&mut self, data: &mut [u8]) -> Result<()> {
-        self.hal.read(RegAddress::Fifo, data)
-    }
-
-    fn write_fifo(&mut self, data: &[u8]) -> Result<()> {
-        self.hal.write(RegAddress::Fifo, data)
-    }
-
-    fn init_reg_defaults(&mut self) -> Result<()> {
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.write_register(Lna {
-            lna_gain: LnaGain::G1,
-            lna_boost_lf: LnaBoostLf::Default,
-            reserved: 0x00,
-            lna_boost_hf: LnaBoostHf::Boost,
-        })?;
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.write_register(DioMapping {
-            dio0_mapping: Dio0::RxDone,
-            dio1_mapping: Dio1::RxTimeout,
-            dio2_mapping: Dio2::FhssChangeChannel,
-            dio3_mapping: Dio3::CadDone,
-            dio4_mapping: Dio4::CadDetected,
-            dio5_mapping: Dio5::Nop,
-            map_preamble_detect: MapPreambleDetect::Rssi,
-        })
-    }
-}
-
-impl<T: Hal> Ral<T> for Sx1276<T> {
-    fn new(hal: T) -> Self {
-        // wrap the provided base HAL with chip-specific impl of primitives
-        Sx1276 {
-            hal: Sx1276Hal(hal),
-            op_mode: Mode::Stdby,
-            callbacks: HashMap::new(),
-            packet_type: PacketType::Gfsk,
-            is_ook_on: false,
-        }
-    }
-
-    fn reset(&mut self) -> Result<()> {
-        self.hal.reset()?;
-        Ok(())
-    }
-
-    fn init(&mut self) -> Result<()> {
-        // get_radio_id: unneeded?
-        // set timer_handler (not for lora)
-        self.callbacks.insert(pins::DIO_0, dio_0_irq_lora_handler);
-        self.callbacks.insert(pins::DIO_1, dio_1_irq_lora_handler);
-        self.callbacks.insert(pins::DIO_2, dio_2_irq_lora_handler);
-        self.hal.dio_irq_attach()?; // store them in sx1276_hal?
-        self.init_reg_defaults()?;
-        Ok(())
-    }
-
-    fn set_sleep(&mut self) -> Result<()> {
-        self.set_mode(Mode::Sleep)
+        Ok(self.packet_type)
     }
 
     fn set_pkt_type(&mut self, packet_type: PacketType) -> Result<()> {
@@ -348,26 +276,103 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         Ok(())
     }
 
-    fn get_pkt_type(&mut self) -> Result<PacketType> {
-        let op_mode: GfskOpMode = self.read_register()?;
-        if op_mode.long_range_mode {
-            self.packet_type = PacketType::Lora;
-        } else if op_mode.modulation_type == GfskModulationType::Fsk {
-            self.packet_type = PacketType::Gfsk;
-            self.is_ook_on = false;
-        } else {
-            self.packet_type = PacketType::Ook;
-            self.is_ook_on = true;
-        }
-        Ok(self.packet_type)
+    fn get_mode(&mut self) -> Result<Mode> {
+        let op_mode: LoraOpMode = self.read_register()?;
+        Ok(op_mode.mode)
     }
 
-    fn poll_interrupts(
-        &mut self,
-        reset_pending: bool,
-        timeout: Option<time::Duration>,
-    ) -> Result<Option<u8>> {
-        self.hal.poll_interrupts(reset_pending, timeout)
+    fn set_mode(&mut self, mode: Mode) -> Result<()> {
+        // The original lib overwrites the full RegOpMode with the input, practically setting to 0 everithing apart the Mode field.
+        // I don't think it is intentional, the internal call to get_op_mode may indicate an attempt to partial overwrite
+        match self.get_pkt_type()? {
+            PacketType::Lora => {
+                let mut op_mode: LoraOpMode = self.read_register()?;
+                op_mode.mode = mode;
+                self.write_register(op_mode)
+            }
+            PacketType::Gfsk | PacketType::Ook => {
+                let mut op_mode: GfskOpMode = self.read_register()?;
+                op_mode.mode = mode;
+                self.write_register(op_mode)
+            }
+        }
+    }
+
+    fn init_reg_defaults(&mut self) -> Result<()> {
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.write_register(Lna {
+            lna_gain: LnaGain::G1,
+            lna_boost_lf: LnaBoostLf::Default,
+            reserved: 0x00,
+            lna_boost_hf: LnaBoostHf::Boost,
+        })?;
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.write_register(DioMapping {
+            dio0_mapping: Dio0::RxDone,
+            dio1_mapping: Dio1::RxTimeout,
+            dio2_mapping: Dio2::FhssChangeChannel,
+            dio3_mapping: Dio3::CadDone,
+            dio4_mapping: Dio4::CadDetected,
+            dio5_mapping: Dio5::Nop,
+            map_preamble_detect: MapPreambleDetect::Rssi,
+        })
+    }
+
+    fn read_fifo(&mut self, data: &mut [u8]) -> Result<()> {
+        self.hal.read(RegAddress::Fifo, data)
+    }
+
+    fn write_fifo(&mut self, data: &[u8]) -> Result<()> {
+        self.hal.write(RegAddress::Fifo, data)
+    }
+}
+
+impl<T: Hal> Ral<T> for Sx1276<T> {
+    fn new(hal: T) -> Self {
+        // wrap the provided base HAL with chip-specific impl of primitives
+        Sx1276 {
+            hal: Sx1276Hal(hal),
+            op_mode: Mode::Stdby,
+            callbacks: HashMap::new(),
+            packet_type: PacketType::Gfsk,
+            is_ook_on: false,
+        }
+    }
+
+    fn reset(&mut self) -> Result<()> {
+        self.hal.reset()?;
+        Ok(())
+    }
+
+    fn init(&mut self) -> Result<()> {
+        // get_radio_id: unneeded?
+        // set timer_handler (not for lora)
+        self.callbacks.insert(pins::DIO_0, dio_0_irq_lora_handler);
+        self.callbacks.insert(pins::DIO_1, dio_1_irq_lora_handler);
+        self.callbacks.insert(pins::DIO_2, dio_2_irq_lora_handler);
+        self.hal.dio_irq_attach()?; // store them in sx1276_hal?
+        self.init_reg_defaults()?;
+        Ok(())
+    }
+
+    fn set_sleep(&mut self) -> Result<()> {
+        self.set_mode(Mode::Sleep)
+    }
+
+    fn setup_lora(&mut self) -> Result<()> {
+        todo!()
+    }
+
+    fn set_dio_irq_params(&mut self) -> Result<()> {
+        todo!()
+    }
+
+    fn set_pkt_payload(&mut self) -> Result<()> {
+        todo!()
+    }
+
+    fn set_tx(&mut self) -> Result<()> {
+        todo!()
     }
 }
 

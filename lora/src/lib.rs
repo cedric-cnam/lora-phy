@@ -193,18 +193,26 @@ impl From<ral::Error> for Error {
 type Result<T> = std::result::Result<T, Error>;
 
 pub struct LoraModem {
-    radio: Sx1276<RpiHal>,
+    ral: Sx1276<RpiHal>,
 }
 
 impl LoraModem {
     pub fn init() -> Result<Self> {
         let hal = RpiHal::init()?;
 
-        let mut radio = Sx1276::new(hal);
-        radio.reset()?;
-        radio.init()?;
-        radio.set_sleep()?;
+        let mut ral = Sx1276::new(hal);
+        ral.reset()?;
+        ral.init()?;
+        ral.set_sleep()?;
 
-        Ok(LoraModem { radio })
+        Ok(LoraModem { ral })
+    }
+
+    pub fn send(&mut self) -> Result<()> {
+        self.ral.setup_lora()?;
+        self.ral.set_dio_irq_params()?;
+        self.ral.set_pkt_payload()?;
+        self.ral.set_tx()?;
+        Ok(())
     }
 }
