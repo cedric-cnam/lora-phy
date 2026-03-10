@@ -81,21 +81,18 @@ cd /chemin/destination/
 
 ## Options disponibles
 
-```text
-┌──────────────────┬────────────────────────────────────────┬───────────┐
-│ Option           │ Description                            │ Défaut    │
-├──────────────────┼────────────────────────────────────────┼───────────┤
-│ --sf <7-12>      │ Spreading Factor                       │ 7         │
-│ --freq <Hz>      │ Fréquence en Hz                        │ 868100000 │
-│ --power <2-17>   │ Puissance TX en dBm                    │ 14        │
-│ --payload <1-255>│ Taille du payload en octets             │ 12        │
-│ --wait <ms>      │ Délai entre chaque paquet en ms         │ 41000     │
-│ --nbpkt <n>      │ Nombre de paquets à envoyer             │ 1000      │
-│ --devid <0-65535>│ Identifiant du device                   │ 1         │
-│ --log <fichier>  │ Active les logs CSV                     │ désactivé │
-│ --jammer         │ Mode jammer (wait=0, boucle infinie)    │ désactivé │
-└──────────────────┴────────────────────────────────────────┴───────────┘
-```
+| Option             | Description                          | Défaut      |
+|--------------------|--------------------------------------|-------------|
+| `--sf <7-12>`      | Spreading Factor                     | `7`         |
+| `--freq <Hz>`      | Fréquence en Hz                      | `868100000` |
+| `--power <2-17>`   | Puissance TX en dBm                  | `14`        |
+| `--payload <1-255>`| Taille du payload en octets          | `12`        |
+| `--wait <ms>`      | Délai entre chaque paquet en ms      | `41000`     |
+| `--nbpkt <n>`      | Nombre de paquets à envoyer          | `1000`      |
+| `--devid <0-65535>`| Identifiant du device                | `1`         |
+| `--log <fichier>`  | Active les logs CSV                  | désactivé   |
+| `--jammer`         | Mode jammer (wait=0, boucle infinie) | désactivé   |
+
 ## Exemples
 
 ```text
