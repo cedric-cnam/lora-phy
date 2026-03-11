@@ -28,9 +28,11 @@ code/
 
 Chaque paquet envoyé contient un header de 8 octets suivi de données aléatoires :
 Offset : 0 1 2 3 4 5 6 7 8 ...
+
+```text
 [CA] [FE] [00] [01] [00] [00] [00] [2A] [random...]
 ─MAGIC─ ─DEV_ID─ ──PKT_COUNT── ─padding─
-
+```
 
 | Champ | Taille | Description |
 |-------|--------|-------------|
