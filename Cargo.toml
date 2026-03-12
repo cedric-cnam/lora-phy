@@ -1,0 +1,11 @@
+[workspace]
+members = ["lora"]
+
+[package]
+name = "phy_dev"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lora = { version = "0.1.0", path = "lora" }
+rand = "0.8.5"
