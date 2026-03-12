@@ -1,4 +1,4 @@
-// Copyright 2024 University of Bologna
+// Copyright 2026 CNAM
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,11 +15,10 @@
 
 use std::fmt;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Debug)]
 pub enum Error {
     OutputPower(i8),
     SymbTimeout(u8),
-    PayloadLength(usize),
 }
 
 impl fmt::Display for Error {
@@ -30,9 +29,6 @@ impl fmt::Display for Error {
             }
             Error::SymbTimeout(v) => {
                 write!(f, "Invalid SymbTimeout value (max: 1023): {v})")
-            }
-            Error::PayloadLength(v) => {
-                write!(f, "Invalid PayloadLength value (max: 255): {v})")
             }
         }
     }
@@ -1168,18 +1164,6 @@ impl Register<1> for RegPayloadLength {
 
     fn decode(bytes: &[u8; 1]) -> Self {
         RegPayloadLength(bytes[0])
-    }
-}
-
-impl TryFrom<usize> for RegPayloadLength {
-    type Error = Error;
-
-    fn try_from(value: usize) -> Result<Self> {
-        if value > 255 {
-            Err(Error::PayloadLength(value))
-        } else {
-            Ok(RegPayloadLength(value as u8))
-        }
     }
 }
 

@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 
-// SX1276 - Raspberry Pi connections (BCM GPIO pin numbers)
+// SX1276 Dragino LoRa HAT - Raspberry Pi BCM GPIO pin numbers
 pub const NRST: u8 = 17; // Reset trigger input
 pub const DIO_0: u8 = 4; // Digital I/O, software configured
 pub const DIO_1: u8 = 23; // Digital I/O, software configured

@@ -21,20 +21,17 @@
 //
 
 mod hal;
-mod pinout;
 mod ral;
-mod regs;
 
 use std::{fmt, time};
 
 use hal::RpiHal;
-use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral, Sx1276};
+use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral, Sx1276, registers as reg};
 
 #[derive(Debug)]
 pub enum Error {
     HalError(hal::Error),
     RalError(ral::Error),
-    Register(regs::Error),
     UnknownTransceiver,
     PayloadCrcError,
     PayloadLenOver255,
@@ -45,7 +42,6 @@ impl fmt::Display for Error {
         match *self {
             Error::HalError(ref err) => write!(f, "HAL error: {err}"),
             Error::RalError(ref err) => write!(f, "RAL error: {err}"),
-            Error::Register(ref err) => write!(f, "Register error: {err}"),
             Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
             Error::PayloadCrcError => write!(f, "CRC error during Rx"),
             Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
@@ -92,7 +88,7 @@ impl LoraModem {
 
         let tx_params = ParamsLora {
             mod_params: LoraModParams {
-                sf: regs::SpreadingFactor::SF7,
+                sf: reg::SpreadingFactor::SF7,
                 ..Default::default()
             },
             pkt_params: LoraPktParams {
@@ -106,7 +102,7 @@ impl LoraModem {
         };
 
         self.ral.setup_lora(tx_params)?;
-        self.ral.set_dio_irq_params(vec![regs::IrqFlag::TxDone])?;
+        self.ral.set_dio_irq_params(vec![reg::IrqFlag::TxDone])?;
         self.ral.set_pkt_payload(data)?;
         self.ral.set_tx()?;
 

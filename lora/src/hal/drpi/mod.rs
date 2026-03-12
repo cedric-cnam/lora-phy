@@ -13,99 +13,21 @@
 // limitations under the License.
 //
 
-// Hardware Abstraction Layer
+mod error;
+pub mod pinout;
 
 use std::collections::HashMap;
-use std::fmt;
 use std::time::Duration;
 
 use rppal::{gpio, spi};
 
-use crate::pinout as pins;
+use super::{Hal, IrqMode, PullMode, Result};
 
-#[derive(Debug)]
-pub enum Error {
-    Gpio(gpio::Error),
-    Spi(spi::Error),
-    PartialRW,
-    GpioModeMismatch,
-    GpioNotInit,
-}
+pub use error::Error;
+use pinout as pins;
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Error::Gpio(ref err) => write!(f, "GPIO error: {err}"),
-            Error::Spi(ref err) => write!(f, "SPI error: {err}"),
-            Error::PartialRW => write!(f, "SPI error: Partial read/write"),
-            Error::GpioModeMismatch => write!(f, "GPIO error: Mode mismatch"),
-            Error::GpioNotInit => write!(f, "GPIO error: Pin not initialized"),
-        }
-    }
-}
-
-impl From<gpio::Error> for Error {
-    fn from(err: gpio::Error) -> Self {
-        Error::Gpio(err)
-    }
-}
-
-impl From<spi::Error> for Error {
-    fn from(err: spi::Error) -> Self {
-        Error::Spi(err)
-    }
-}
-
-type Result<T> = std::result::Result<T, Error>;
-
-/* Functions that go here are hal_ */
-
-#[derive(Clone, Copy, Debug)]
-
-pub enum PullMode {
-    Off = 0b00,
-    Down = 0b01,
-    Up = 0b10,
-}
-
-#[derive(Clone, Copy, Debug)]
-
-pub enum IrqMode {
-    Disabled = 0,
-    RisingEdge = 1,
-    FallingEdge = 2,
-    Both = 3,
-}
-
-pub trait Hal {
-    fn spi_write(&mut self, buffer: &[u8]) -> Result<()>;
-    fn spi_read(&mut self, buffer: &mut [u8]) -> Result<()>;
-
-    fn gpio_init_out(&mut self, pin: u8, value: u8) -> Result<()>;
-    fn gpio_init_in(&mut self, pin: u8, pull_mode: PullMode, irq_mode: IrqMode) -> Result<()>;
-    fn gpio_irq_deinit(&mut self) -> Result<()>;
-
-    fn gpio_irq_attach(&mut self, pin: u8) -> Result<()>;
-    fn gpio_irq_detach(&mut self, pin: u8) -> Result<()>;
-
-    // With sync irq mgmt no need for this, irq blocking is managed externally with poll
-    // Originally, only used for safe concurrent access (read/write) to downlink fifo buffer
-    // fn gpio_irq_enable(&mut self);
-    // fn gpio_irq_disable(&mut self);
-
-    fn gpio_set_value(&mut self, pin: u8, value: u8) -> Result<()>;
-    fn gpio_get_value(&mut self, pin: u8) -> Result<u8>;
-
-    fn poll_interrupts(
-        &mut self,
-        reset_pending: bool,
-        timeout: Option<Duration>,
-    ) -> Result<Option<u8>>;
-}
-
-//////////////////////////////////////////
-/// Raspberry Pi HAL impl
-///
+////////////////////////////////////////////////////
+// HAL for the Dragino LoRa GPS HAT for Raspberry Pi
 
 struct InputPin {
     internal: gpio::InputPin,

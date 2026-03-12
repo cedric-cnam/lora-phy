@@ -13,149 +13,28 @@
 // limitations under the License.
 //
 
-// Radio Abstraction Layer
+mod error;
+pub mod registers;
 
-use std::fmt;
 use std::{thread, time};
 
-use crate::hal::{self, Hal, IrqMode, PullMode};
-use crate::pinout as pins;
-use crate::regs::{self, *};
+use crate::hal::{self, Hal, IrqMode, PullMode, pinout as pins};
 
-#[derive(Debug)]
-pub enum Error {
-    Hal(hal::Error),
-    Reg(regs::Error),
-    PayloadCrcError,
-    RxTimeout,
-}
+use super::{IrqOutcome, LoraModParams, LoraPktParams, PacketType, ParamsLora, Ral, Result};
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Error::Hal(ref err) => write!(f, "HAL error: {err}"),
-            Error::Reg(ref err) => write!(f, "Register error: {err}"),
-            Error::PayloadCrcError => write!(f, "Payload CRC Error"),
-            Error::RxTimeout => write!(f, "RxTimeout Error"),
+pub use error::Error;
+use registers::*;
+
+impl TryFrom<usize> for RegPayloadLength {
+    type Error = Error;
+
+    fn try_from(value: usize) -> Result<Self> {
+        if value > 255 {
+            Err(Error::PayloadLength(value))
+        } else {
+            Ok(RegPayloadLength(value as u8))
         }
     }
-}
-
-impl From<hal::Error> for Error {
-    fn from(err: hal::Error) -> Self {
-        Error::Hal(err)
-    }
-}
-
-impl From<regs::Error> for Error {
-    fn from(err: regs::Error) -> Self {
-        Error::Reg(err)
-    }
-}
-
-type Result<T> = std::result::Result<T, Error>;
-
-#[derive(Debug)]
-pub enum IrqOutcome {
-    PayloadCrcError,
-    RxDone(Vec<u8>),
-    RxTimeout,
-    TxDone,
-    CadDetected,
-    CadDone,
-}
-
-impl fmt::Display for IrqOutcome {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            IrqOutcome::PayloadCrcError => write!(f, "Payload CRC error"),
-            IrqOutcome::RxDone(_) => write!(f, "Reception complete"),
-            IrqOutcome::RxTimeout => write!(f, "Reception timeout"),
-            IrqOutcome::TxDone => write!(f, "Transmission complete"),
-            IrqOutcome::CadDetected => write!(f, "Channel activity present"),
-            IrqOutcome::CadDone => write!(f, "CAD complete"),
-        }
-    }
-}
-
-type IrqCallback<A> = fn(&mut A) -> Result<Option<IrqOutcome>>;
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum PacketType {
-    Lora,
-    #[default]
-    Gfsk,
-    Ook,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct LoraModParams {
-    pub sf: SpreadingFactor,
-    pub bw: Bandwidth,
-    pub cr: CodingRate,
-    pub low_data_rate_optimize: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct LoraPktParams {
-    pub preamble_len_in_symb: u16,
-    pub implicit_header: bool,
-    pub pld_len_in_bytes: u8,
-    pub crc_on: bool,
-    pub invert_iq: bool, // this may allow downchirp generation
-}
-
-impl Default for LoraPktParams {
-    fn default() -> Self {
-        Self {
-            preamble_len_in_symb: 8,
-            implicit_header: Default::default(),
-            pld_len_in_bytes: 1,
-            crc_on: Default::default(),
-            invert_iq: Default::default(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct ParamsLora {
-    pub mod_params: LoraModParams,
-    pub pkt_params: LoraPktParams,
-    pub rf_freq_in_hz: u32,
-    pub output_pwr_in_dbm: i8,
-    pub sync_word: u8,
-    pub symb_nb_timeout: u8, // Rx only parameter
-}
-
-impl Default for ParamsLora {
-    fn default() -> Self {
-        Self {
-            mod_params: Default::default(),
-            pkt_params: Default::default(),
-            rf_freq_in_hz: RegFrf::default().freq_in_hz,
-            output_pwr_in_dbm: OutputPower::default() as i8,
-            sync_word: RegSyncWord::default().0,
-            symb_nb_timeout: u16::from(SymbTimeout::default()) as u8,
-        }
-    }
-}
-
-pub trait Ral<T: Hal> {
-    fn new(hal: T) -> Self;
-    fn reset(&mut self) -> Result<()>;
-    fn init(&mut self) -> Result<()>;
-    fn set_sleep(&mut self) -> Result<()>;
-
-    fn setup_lora(&mut self, params: ParamsLora) -> Result<()>;
-    fn set_dio_irq_params(&mut self, irq: Vec<IrqFlag>) -> Result<()>;
-    fn set_pkt_payload(&mut self, buffer: &[u8]) -> Result<()>;
-    fn set_tx(&mut self) -> Result<()>;
-
-    fn poll_interrupts(
-        &mut self,
-        reset_pending: bool,
-        timeout: Option<time::Duration>,
-    ) -> Result<Option<IrqOutcome>>;
 }
 
 ///////////////////////////////////
