@@ -17,14 +17,22 @@ use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Error {
-    OutputPowerOverflow(i8),
+    OutputPower(i8),
+    SymbTimeout(u8),
+    PayloadLength(usize),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Error::OutputPowerOverflow(v) => {
-                write!(f, "OutputPower overflow (min: 0, max: 15): {v}")
+            Error::OutputPower(v) => {
+                write!(f, "Invalid OutputPower value (min: 0, max: 15): {v}")
+            }
+            Error::SymbTimeout(v) => {
+                write!(f, "Invalid SymbTimeout value (max: 1023): {v})")
+            }
+            Error::PayloadLength(v) => {
+                write!(f, "Invalid PayloadLength value (max: 255): {v})")
             }
         }
     }
@@ -47,9 +55,9 @@ pub enum RegAddress {
     FrLsb,        //
     // Registers for RF blocks
     PaConfig, // Power Amplification
-    // PaRamp,   // Merged with PaConfig
-    Ocp, // Over Current Protection
-    Lna, // Low Noise Amplifier
+    PaRamp,   // Merged with PaConfig
+    Ocp,      // Over Current Protection
+    Lna,      // Low Noise Amplifier
     // LoRa page registers
     FifoAddrPtr,            // FIFO SPI pointer
     FifoTxBaseAddr,         // Start Tx data
@@ -91,19 +99,19 @@ pub enum RegAddress {
     HighBwOptimize2,        //
     InvertIQ2,              //
     DioMapping = 0x40,      //
-    //DioMapping2,          // merged with DioMapping1
-    Version = 0x42,    //
-    Tcxo = 0x4B,       //
-    PaDac,             //
-    FormerTemp = 0x5B, // Stored temperature during the former IQ Calibration
-    AgcRef = 0x61,     //
-    AgcThresh1,        //
-    AgcThresh2,        //
-    AgcThresh3,        //
-    Pll = 0x70,        //
+    DioMapping2,            // merged with DioMapping1
+    Version = 0x42,         //
+    Tcxo = 0x4B,            //
+    PaDac,                  //
+    FormerTemp = 0x5B,      // Stored temperature during the former IQ Calibration
+    AgcRef = 0x61,          //
+    AgcThresh1,             //
+    AgcThresh2,             //
+    AgcThresh3,             //
+    Pll = 0x70,             //
 }
 
-pub trait Register<const L: usize>: Sized {
+pub trait Register<const L: usize>: Sized + Default {
     const ADDRESS: RegAddress;
     fn encode(self) -> [u8; L];
     fn decode(bytes: &[u8; L]) -> Self;
@@ -135,9 +143,10 @@ pub trait Register<const L: usize>: Sized {
 
 // RegOpMode
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum OpMode {
     Sleep,
+    #[default]
     Stdby,
     FsTx,
     Tx,
@@ -172,6 +181,17 @@ pub struct LoraRegOpMode {
     pub mode: OpMode,                // 2-0
 }
 
+impl Default for LoraRegOpMode {
+    fn default() -> Self {
+        Self {
+            long_range_mode: Default::default(),
+            access_shared_reg: Default::default(),
+            low_frequency_mode_on: true,
+            mode: Default::default(),
+        }
+    }
+}
+
 impl Register<1> for LoraRegOpMode {
     const ADDRESS: RegAddress = RegAddress::OpMode;
 
@@ -183,7 +203,7 @@ impl Register<1> for LoraRegOpMode {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         LoraRegOpMode {
             long_range_mode: (b >> 7) & 0x1 != 0,
             access_shared_reg: (b >> 6) & 0x1 != 0,
@@ -193,8 +213,9 @@ impl Register<1> for LoraRegOpMode {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum GfskModulationType {
+    #[default]
     Fsk,
     Ook,
 }
@@ -218,6 +239,17 @@ pub struct GfskRegOpMode {
     pub mode: OpMode,                // 2-0
 }
 
+impl Default for GfskRegOpMode {
+    fn default() -> Self {
+        Self {
+            long_range_mode: Default::default(),
+            modulation_type: Default::default(),
+            low_frequency_mode_on: true,
+            mode: Default::default(),
+        }
+    }
+}
+
 impl Register<1> for GfskRegOpMode {
     const ADDRESS: RegAddress = RegAddress::OpMode;
 
@@ -229,7 +261,7 @@ impl Register<1> for GfskRegOpMode {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         GfskRegOpMode {
             long_range_mode: (b >> 7) & 0x1 != 0,
             modulation_type: GfskModulationType::from((b >> 5) & 0x3),
@@ -259,6 +291,14 @@ pub struct RegFrf {
     pub freq_in_hz: u32, // 3 bytes
 }
 
+impl Default for RegFrf {
+    fn default() -> Self {
+        Self {
+            freq_in_hz: 434000000,
+        }
+    }
+}
+
 impl Register<3> for RegFrf {
     const ADDRESS: RegAddress = RegAddress::FrMsb;
 
@@ -282,8 +322,9 @@ impl Register<3> for RegFrf {
 
 // RegPaConfig & RegPaRamp
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PaSelect {
+    #[default]
     Rfo,
     PaBoost,
 }
@@ -298,12 +339,13 @@ impl PaSelect {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum MaxPower {
     DBM10_8,
     DBM11_4,
     DBM12,
     DBM12_6,
+    #[default]
     DBM13_2,
     DBM13_8,
     DBM14_4,
@@ -329,7 +371,7 @@ impl MaxPower {
 /// Depending on PaSelect this config values means:
 /// - RFO:     P_out = (P_max - 15) + OutputPower, P_out ∈ [P_max - 15, P_max]
 /// - PaBoost: P_out = 2 + OuputPower,             P_out ∈ [2,17]
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum OutputPower {
     P0,
     P1,
@@ -346,6 +388,7 @@ pub enum OutputPower {
     P12,
     P13,
     P14,
+    #[default]
     P15,
 }
 
@@ -380,12 +423,12 @@ impl TryFrom<i8> for OutputPower {
         if value >= 0 {
             Ok(OutputPower::from(value as u8))
         } else {
-            Err(Error::OutputPowerOverflow(value))
+            Err(Error::OutputPower(value))
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PaRampTime {
     MS3_4,
     MS2,
@@ -396,6 +439,7 @@ pub enum PaRampTime {
     US100,
     US62,
     US50,
+    #[default]
     US40,
     US31,
     US25,
@@ -429,7 +473,7 @@ impl PaRampTime {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegPaConfig {
     pub pa_select: PaSelect,       // 7      1st byte
     pub max_power: MaxPower,       // 6-4    1st byte
@@ -466,7 +510,7 @@ impl Register<2> for RegPaConfig {
 // RegOcp
 
 /// Trimming of OCP current in mA
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum OcpTrim {
     MA45, // I_max = 45 + 5 * OcpTrim as u8 [mA] up to 120mA
     MA50,
@@ -479,7 +523,8 @@ pub enum OcpTrim {
     MA85,
     MA90,
     MA95,
-    MA100, // Default
+    #[default]
+    MA100,
     MA105,
     MA110,
     MA115,
@@ -542,6 +587,15 @@ pub struct RegOcp {
     pub ocp_trim: OcpTrim, // 4-0
 }
 
+impl Default for RegOcp {
+    fn default() -> Self {
+        Self {
+            ocp_on: true,
+            ocp_trim: Default::default(),
+        }
+    }
+}
+
 impl Register<1> for RegOcp {
     const ADDRESS: RegAddress = RegAddress::Ocp;
 
@@ -550,7 +604,7 @@ impl Register<1> for RegOcp {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         RegOcp {
             ocp_on: (b >> 5) & 0x1 != 0,
             ocp_trim: OcpTrim::from((b >> 0) & 0x1F),
@@ -560,9 +614,10 @@ impl Register<1> for RegOcp {
 
 // RegLna
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum LnaGain {
-    G1 = 1,
+    #[default]
+    G1 = 0x01,
     G2,
     G3,
     G4,
@@ -573,48 +628,50 @@ pub enum LnaGain {
 impl LnaGain {
     fn from(value: u8) -> Self {
         match value {
-            1 => LnaGain::G1,
-            2 => LnaGain::G2,
-            3 => LnaGain::G3,
-            4 => LnaGain::G4,
-            5 => LnaGain::G5,
-            6 => LnaGain::G6,
+            0x01 => LnaGain::G1,
+            0x02 => LnaGain::G2,
+            0x03 => LnaGain::G3,
+            0x04 => LnaGain::G4,
+            0x05 => LnaGain::G5,
+            0x06 => LnaGain::G6,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum LnaBoostLf {
-    Default = 0,
+    #[default]
+    Default = 0x00,
 }
 
 impl LnaBoostLf {
     fn from(value: u8) -> Self {
         match value {
-            0 => LnaBoostLf::Default,
+            0x00 => LnaBoostLf::Default,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum LnaBoostHf {
-    Default = 0,
-    Boost = 3,
+    #[default]
+    Default = 0x00,
+    Boost = 0x03,
 }
 
 impl LnaBoostHf {
     fn from(value: u8) -> Self {
         match value {
-            0 => LnaBoostHf::Default,
-            3 => LnaBoostHf::Boost,
+            0x00 => LnaBoostHf::Default,
+            0x03 => LnaBoostHf::Boost,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegLna {
     pub lna_gain: LnaGain,        // 7-5
     pub lna_boost_lf: LnaBoostLf, // 4-3
@@ -633,7 +690,7 @@ impl Register<1> for RegLna {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         RegLna {
             lna_gain: LnaGain::from((b >> 5) & 0x7),
             lna_boost_lf: LnaBoostLf::from((b >> 3) & 0x3),
@@ -645,7 +702,7 @@ impl Register<1> for RegLna {
 
 // RegFifoAddrPtr
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegFifoAddrPtr(pub u8); // 1 bytes
 
 impl Register<1> for RegFifoAddrPtr {
@@ -665,6 +722,12 @@ impl Register<1> for RegFifoAddrPtr {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct RegFifoTxBaseAddr(pub u8); // 1 bytes
 
+impl Default for RegFifoTxBaseAddr {
+    fn default() -> Self {
+        Self(0x80)
+    }
+}
+
 impl Register<1> for RegFifoTxBaseAddr {
     const ADDRESS: RegAddress = RegAddress::FifoTxBaseAddr;
 
@@ -679,7 +742,7 @@ impl Register<1> for RegFifoTxBaseAddr {
 
 // RegFifoRxBaseAddr
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegFifoRxBaseAddr(pub u8); // 1 bytes
 
 impl Register<1> for RegFifoRxBaseAddr {
@@ -696,7 +759,7 @@ impl Register<1> for RegFifoRxBaseAddr {
 
 // RegFifoRxCurrentAddr
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegFifoRxCurrentAddr(pub u8); // 1 bytes
 
 impl Register<1> for RegFifoRxCurrentAddr {
@@ -711,7 +774,7 @@ impl Register<1> for RegFifoRxCurrentAddr {
     }
 }
 
-// RegIrqFlags
+// RegIrqFlagsMask
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum IrqFlag {
@@ -741,39 +804,32 @@ impl IrqFlag {
     }
 }
 
-impl Register<1> for Vec<IrqFlag> {
-    const ADDRESS: RegAddress = RegAddress::IrqFlags;
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct RegIrqFlagsMask(pub Vec<IrqFlag>);
+
+impl Register<1> for RegIrqFlagsMask {
+    const ADDRESS: RegAddress = RegAddress::IrqFlagsMask;
 
     fn encode(self) -> [u8; 1] {
-        let mut r: u8 = 0;
-        for f in self {
-            r |= 0x1 << (f as u8);
+        let mut r: u8 = 0xFF;
+        for f in self.0 {
+            r &= !(0x1 << (f as u8));
         }
         [r]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
-        (0u8..=7)
-            .filter(|i| (b >> i) & 0x1 != 0)
-            .map(IrqFlag::from)
-            .collect()
+        let [b] = bytes;
+        RegIrqFlagsMask(
+            (0u8..=7)
+                .filter(|i| (b >> i) & 0x1 == 0)
+                .map(IrqFlag::from)
+                .collect(),
+        )
     }
 }
 
-impl From<RegIrqFlags> for Vec<IrqFlag> {
-    fn from(value: RegIrqFlags) -> Self {
-        let bytes = RegIrqFlags::encode(value);
-        Vec::<IrqFlag>::decode(&bytes)
-    }
-}
-
-impl From<Vec<IrqFlag>> for RegIrqFlags {
-    fn from(value: Vec<IrqFlag>) -> Self {
-        let bytes = Vec::<IrqFlag>::encode(value);
-        RegIrqFlags::decode(&bytes)
-    }
-}
+// RegIrqFlags
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RegIrqFlags {
@@ -802,7 +858,7 @@ impl Register<1> for RegIrqFlags {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         RegIrqFlags {
             rx_timeout: (b >> 7) & 0x1 != 0,
             rx_done: (b >> 6) & 0x1 != 0,
@@ -816,9 +872,23 @@ impl Register<1> for RegIrqFlags {
     }
 }
 
+impl From<RegIrqFlags> for Vec<IrqFlag> {
+    fn from(value: RegIrqFlags) -> Self {
+        let [b] = RegIrqFlags::encode(value);
+        RegIrqFlagsMask::decode(&[!b]).0
+    }
+}
+
+impl From<Vec<IrqFlag>> for RegIrqFlags {
+    fn from(value: Vec<IrqFlag>) -> Self {
+        let [b] = RegIrqFlagsMask(value).encode();
+        RegIrqFlags::decode(&[!b])
+    }
+}
+
 // RegRxNbBytes
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegRxNbBytes(pub usize); // 1 bytes
 
 impl Register<1> for RegRxNbBytes {
@@ -833,9 +903,9 @@ impl Register<1> for RegRxNbBytes {
     }
 }
 
-// RegModemConfig1
+// RegModemConfig1 & RegModemConfig2
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Bandwidth {
     KHz7_8,
     KHz10_4,
@@ -844,6 +914,7 @@ pub enum Bandwidth {
     KHz31_25,
     KHz41_7,
     KHz62_5,
+    #[default]
     KHz125,
     KHz250,
     KHz500,
@@ -867,9 +938,10 @@ impl Bandwidth {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum CodingRate {
-    CR4_5 = 1,
+    #[default]
+    CR4_5 = 0x01,
     CR4_6,
     CR4_7,
     CR4_8,
@@ -878,46 +950,19 @@ pub enum CodingRate {
 impl CodingRate {
     fn from(value: u8) -> Self {
         match value {
-            1 => CodingRate::CR4_5,
-            2 => CodingRate::CR4_6,
-            3 => CodingRate::CR4_7,
-            4 => CodingRate::CR4_8,
+            0x01 => CodingRate::CR4_5,
+            0x02 => CodingRate::CR4_6,
+            0x03 => CodingRate::CR4_7,
+            0x04 => CodingRate::CR4_8,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct RegModemConfig1 {
-    pub bw: Bandwidth,                 // 7-4
-    pub coding_rate: CodingRate,       // 3-1
-    pub implicit_header_mode_on: bool, // 0
-}
-
-impl Register<1> for RegModemConfig1 {
-    const ADDRESS: RegAddress = RegAddress::ModemConfig1;
-
-    fn encode(self) -> [u8; 1] {
-        [(self.bw as u8) << 4
-            | (self.coding_rate as u8) << 1
-            | (self.implicit_header_mode_on as u8) << 0]
-    }
-
-    fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
-        RegModemConfig1 {
-            bw: Bandwidth::from((b >> 4) & 0xF),
-            coding_rate: CodingRate::from((b >> 1) & 0x7),
-            implicit_header_mode_on: (b >> 0) & 0x1 != 0,
-        }
-    }
-}
-
-// RegModemConfig2
-
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum SpreadingFactor {
     SF6 = 6,
+    #[default]
     SF7,
     SF8,
     SF9,
@@ -941,58 +986,206 @@ impl SpreadingFactor {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum SymbTimeoutMsb {
-    B00,
-    B01,
-    B10,
-    B11,
+    #[default]
+    B00 = 0b00,
+    B01 = 0b01,
+    B10 = 0b10,
+    B11 = 0b11,
 }
 
 impl SymbTimeoutMsb {
     fn from(value: u8) -> Self {
         match value {
-            0 => SymbTimeoutMsb::B00,
-            1 => SymbTimeoutMsb::B01,
-            2 => SymbTimeoutMsb::B10,
-            3 => SymbTimeoutMsb::B11,
+            0b00 => SymbTimeoutMsb::B00,
+            0b01 => SymbTimeoutMsb::B01,
+            0b10 => SymbTimeoutMsb::B10,
+            0b11 => SymbTimeoutMsb::B11,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct RegModemConfig2 {
-    pub sf: SpreadingFactor,              // 7-4
-    pub tx_continuous_mode: bool,         // 3
-    pub rx_payload_crc_on: bool,          // 2
-    pub symb_timeout_msb: SymbTimeoutMsb, // 1-0
+impl TryFrom<u8> for SymbTimeoutMsb {
+    type Error = Error;
+
+    fn try_from(value: u8) -> Result<Self> {
+        if value > 3 {
+            Err(Error::SymbTimeout(value))
+        } else {
+            Ok(SymbTimeoutMsb::from(value))
+        }
+    }
 }
 
-impl Register<1> for RegModemConfig2 {
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegModemConfig {
+    pub bw: Bandwidth,                 // 7-4    1st byte
+    pub coding_rate: CodingRate,       // 3-1    1st byte
+    pub implicit_header_mode_on: bool, // 0      1st byte
+    pub sf: SpreadingFactor,           // 7-4    2st byte
+    pub tx_continuous_mode: bool,      // 3      2st byte
+    pub rx_payload_crc_on: bool,       // 2      2st byte
+    symb_timeout_msb: SymbTimeoutMsb,  // 1-0    2st byte
+}
+
+impl Register<2> for RegModemConfig {
+    const ADDRESS: RegAddress = RegAddress::ModemConfig1;
+
+    fn encode(self) -> [u8; 2] {
+        [
+            (self.bw as u8) << 4
+                | (self.coding_rate as u8) << 1
+                | (self.implicit_header_mode_on as u8) << 0,
+            (self.sf as u8) << 4
+                | (self.tx_continuous_mode as u8) << 3
+                | (self.rx_payload_crc_on as u8) << 2
+                | (self.symb_timeout_msb as u8) << 0,
+        ]
+    }
+
+    fn decode(bytes: &[u8; 2]) -> Self {
+        let [b0, b1] = bytes;
+        RegModemConfig {
+            bw: Bandwidth::from((b0 >> 4) & 0xF),
+            coding_rate: CodingRate::from((b0 >> 1) & 0x7),
+            implicit_header_mode_on: (b0 >> 0) & 0x1 != 0,
+            sf: SpreadingFactor::from((b1 >> 4) & 0xF),
+            tx_continuous_mode: (b1 >> 3) & 0x1 != 0,
+            rx_payload_crc_on: (b1 >> 2) & 0x1 != 0,
+            symb_timeout_msb: SymbTimeoutMsb::from((b1 >> 0) & 0x3),
+        }
+    }
+}
+
+// RegModemConfig2 + RegSymbTimeoutLsb
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct SymbTimeout(SymbTimeoutMsb, u8);
+
+impl Default for SymbTimeout {
+    fn default() -> Self {
+        Self(Default::default(), 0x64)
+    }
+}
+
+impl SymbTimeout {
+    fn from(value: [u8; 2]) -> Self {
+        let msb = SymbTimeoutMsb::from(value[0]);
+        SymbTimeout(msb, value[1])
+    }
+}
+
+impl TryFrom<u16> for SymbTimeout {
+    type Error = Error;
+
+    fn try_from(value: u16) -> Result<Self> {
+        let msb = SymbTimeoutMsb::try_from((value >> 8) as u8)?;
+        Ok(SymbTimeout(msb, value as u8))
+    }
+}
+
+impl From<SymbTimeout> for u16 {
+    fn from(value: SymbTimeout) -> Self {
+        (value.0 as u16) << 8 | (value.1 as u16) << 0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegSymbTimeout {
+    sf: SpreadingFactor,      //      7-4    1st byte
+    tx_continuous_mode: bool, //      3      1st byte
+    rx_payload_crc_on: bool,  //      2      1st byte
+    pub symb_timeout: SymbTimeout, // 1-0    1st byte
+                              //      7-0    2nd byte
+}
+
+impl Register<2> for RegSymbTimeout {
     const ADDRESS: RegAddress = RegAddress::ModemConfig2;
 
+    fn encode(self) -> [u8; 2] {
+        [
+            (self.sf as u8) << 4
+                | (self.tx_continuous_mode as u8) << 3
+                | (self.rx_payload_crc_on as u8) << 2
+                | (self.symb_timeout.0 as u8) << 0,
+            self.symb_timeout.1,
+        ]
+    }
+
+    fn decode(bytes: &[u8; 2]) -> Self {
+        let [b0, b1] = bytes;
+        RegSymbTimeout {
+            sf: SpreadingFactor::from((b0 >> 4) & 0xF),
+            tx_continuous_mode: (b0 >> 3) & 0x1 != 0,
+            rx_payload_crc_on: (b0 >> 2) & 0x1 != 0,
+            symb_timeout: SymbTimeout::from([(b0 >> 0) & 0x3, *b1]),
+        }
+    }
+}
+
+// RegPreambleMsb + RegPreambleLsb
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RegPreambleLength(pub u16);
+
+impl Default for RegPreambleLength {
+    fn default() -> Self {
+        Self(0x8)
+    }
+}
+
+impl Register<2> for RegPreambleLength {
+    const ADDRESS: RegAddress = RegAddress::PreambleMsb;
+
+    fn encode(self) -> [u8; 2] {
+        [(self.0 >> 8) as u8, (self.0 >> 0) as u8]
+    }
+
+    fn decode(bytes: &[u8; 2]) -> Self {
+        RegPreambleLength((bytes[0] as u16) << 8 | (bytes[1] as u16) << 0)
+    }
+}
+
+// RegPayloadLength
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RegPayloadLength(pub u8);
+
+impl Default for RegPayloadLength {
+    fn default() -> Self {
+        Self(0x1)
+    }
+}
+
+impl Register<1> for RegPayloadLength {
+    const ADDRESS: RegAddress = RegAddress::PayloadLength;
+
     fn encode(self) -> [u8; 1] {
-        [(self.sf as u8) << 4
-            | (self.tx_continuous_mode as u8) << 3
-            | (self.rx_payload_crc_on as u8) << 2
-            | (self.symb_timeout_msb as u8) << 0]
+        [self.0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
-        RegModemConfig2 {
-            sf: SpreadingFactor::from((b >> 4) & 0xF),
-            tx_continuous_mode: (b >> 3) & 0x1 != 0,
-            rx_payload_crc_on: (b >> 2) & 0x1 != 0,
-            symb_timeout_msb: SymbTimeoutMsb::from((b >> 0) & 0x3),
+        RegPayloadLength(bytes[0])
+    }
+}
+
+impl TryFrom<usize> for RegPayloadLength {
+    type Error = Error;
+
+    fn try_from(value: usize) -> Result<Self> {
+        if value > 255 {
+            Err(Error::PayloadLength(value))
+        } else {
+            Ok(RegPayloadLength(value as u8))
         }
     }
 }
 
 // RegModemConfig3
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegModemConfig3 {
     // unused read-only 7-4
     pub low_data_rate_optimize: bool, // 3
@@ -1010,7 +1203,7 @@ impl Register<1> for RegModemConfig3 {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         RegModemConfig3 {
             low_data_rate_optimize: (b >> 3) & 0x1 != 0,
             agc_auto_on: (b >> 2) & 0x1 != 0,
@@ -1019,122 +1212,307 @@ impl Register<1> for RegModemConfig3 {
     }
 }
 
-// DioMapping1 & RegDioMapping2
+// RegDetectOptimize
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum DetectionOptimize {
+    #[default]
+    SF7ToSF12 = 0x03,
+    SF6 = 0x05,
+}
+
+impl DetectionOptimize {
+    fn from(value: u8) -> Self {
+        match value {
+            0x03 => DetectionOptimize::SF7ToSF12,
+            0x05 => DetectionOptimize::SF6,
+            _ => unreachable!(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RegDetectOptimize {
+    pub automatic_if_on: bool, //                 7
+    // reserved read-only                         6-3
+    pub detection_optimize: DetectionOptimize, // 2-0
+}
+
+impl Default for RegDetectOptimize {
+    fn default() -> Self {
+        Self {
+            automatic_if_on: true,
+            detection_optimize: Default::default(),
+        }
+    }
+}
+
+impl Register<1> for RegDetectOptimize {
+    const ADDRESS: RegAddress = RegAddress::DetectOptimize;
+
+    fn encode(self) -> [u8; 1] {
+        [(self.automatic_if_on as u8) << 7 | (self.detection_optimize as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let [b] = bytes;
+        RegDetectOptimize {
+            automatic_if_on: (b >> 7) & 0x1 != 0,
+            detection_optimize: DetectionOptimize::from((b >> 0) & 0x7),
+        }
+    }
+}
+
+// RegInvertIQ
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RegInvertIQ {
+    pub reserved1: u8,      // 7
+    pub invert_iq_rx: bool, // 6
+    pub reserved2: u8,      // 5-1
+    pub invert_iq_tx: bool, // 0
+}
+
+impl Default for RegInvertIQ {
+    fn default() -> Self {
+        Self {
+            reserved1: Default::default(),
+            invert_iq_rx: Default::default(),
+            reserved2: 0x13,
+            invert_iq_tx: Default::default(),
+        }
+    }
+}
+
+impl Register<1> for RegInvertIQ {
+    const ADDRESS: RegAddress = RegAddress::InvertIQ;
+
+    fn encode(self) -> [u8; 1] {
+        [(self.reserved1 as u8) & 0x1 << 7
+            | (self.invert_iq_rx as u8) << 6
+            | (self.reserved2 as u8) & 0x1F << 1
+            | (self.invert_iq_tx as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let [b] = bytes;
+        RegInvertIQ {
+            reserved1: (b >> 7) & 0x1,
+            invert_iq_rx: (b >> 6) & 0x1 != 0,
+            reserved2: (b >> 1) & 0x1F,
+            invert_iq_tx: (b >> 0) & 0x1 != 0,
+        }
+    }
+}
+
+// RegDetectionThreshold
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum RegDetectionThreshold {
+    #[default]
+    SF7ToSF12 = 0x0A,
+    SF6 = 0x0C,
+} // 1 bytes
+
+impl RegDetectionThreshold {
+    fn from(value: u8) -> Self {
+        match value {
+            0x0A => RegDetectionThreshold::SF7ToSF12,
+            0x0C => RegDetectionThreshold::SF6,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Register<1> for RegDetectionThreshold {
+    const ADDRESS: RegAddress = RegAddress::DetectionThreshold;
+
+    fn encode(self) -> [u8; 1] {
+        [(self as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegDetectionThreshold::from(bytes[0])
+    }
+}
+
+// RegSyncWord
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RegSyncWord(pub u8);
+
+impl Default for RegSyncWord {
+    fn default() -> Self {
+        Self(0x12)
+    }
+}
+
+impl Register<1> for RegSyncWord {
+    const ADDRESS: RegAddress = RegAddress::SyncWord;
+
+    fn encode(self) -> [u8; 1] {
+        [(self.0 as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegSyncWord(bytes[0])
+    }
+}
+
+// RegInvertIQ2
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum RegInvertIQ2 {
+    #[default]
+    Normal = 0x1D,
+    Inverted = 0x19,
+}
+
+impl RegInvertIQ2 {
+    fn from(value: u8) -> Self {
+        match value {
+            0x1D => RegInvertIQ2::Normal,
+            0x19 => RegInvertIQ2::Inverted,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Register<1> for RegInvertIQ2 {
+    const ADDRESS: RegAddress = RegAddress::InvertIQ2;
+
+    fn encode(self) -> [u8; 1] {
+        [(self as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegInvertIQ2::from(bytes[0])
+    }
+}
+
+// RegDioMapping1 & RegDioMapping2
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio0 {
-    RxDone,
-    TxDone,
-    CadDone,
-    Nop,
+    #[default]
+    RxDone = 0b00,
+    TxDone = 0b01,
+    CadDone = 0b10,
+    Nop = 0b11,
 }
 
 impl Dio0 {
     fn from(value: u8) -> Self {
         match value {
-            0 => Dio0::RxDone,
-            1 => Dio0::TxDone,
-            2 => Dio0::CadDone,
-            3 => Dio0::Nop,
+            0b00 => Dio0::RxDone,
+            0b01 => Dio0::TxDone,
+            0b10 => Dio0::CadDone,
+            0b11 => Dio0::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio1 {
-    RxTimeout,
-    FhssChangeChannel,
-    CadDetected,
-    Nop,
+    #[default]
+    RxTimeout = 0b00,
+    FhssChangeChannel = 0b01,
+    CadDetected = 0b10,
+    Nop = 0b11,
 }
 
 impl Dio1 {
     fn from(value: u8) -> Self {
         match value {
-            0 => Dio1::RxTimeout,
-            1 => Dio1::FhssChangeChannel,
-            2 => Dio1::CadDetected,
-            3 => Dio1::Nop,
+            0b00 => Dio1::RxTimeout,
+            0b01 => Dio1::FhssChangeChannel,
+            0b10 => Dio1::CadDetected,
+            0b11 => Dio1::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio2 {
-    FhssChangeChannel,
-    Nop = 3,
+    #[default]
+    FhssChangeChannel = 0b00,
+    Nop = 0b11,
 }
 
 impl Dio2 {
     fn from(value: u8) -> Self {
         match value {
-            0 | 1 | 2 => Dio2::FhssChangeChannel,
-            3 => Dio2::Nop,
+            0b00 | 0b01 | 0b10 => Dio2::FhssChangeChannel,
+            0b11 => Dio2::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio3 {
-    CadDone,
-    ValidHeader,
-    PayloadCrcError,
-    Nop,
+    #[default]
+    CadDone = 0b00,
+    ValidHeader = 0b01,
+    PayloadCrcError = 0b10,
+    Nop = 0b11,
 }
 
 impl Dio3 {
     fn from(value: u8) -> Self {
         match value {
-            0 => Dio3::CadDone,
-            1 => Dio3::ValidHeader,
-            2 => Dio3::PayloadCrcError,
-            3 => Dio3::Nop,
+            0b00 => Dio3::CadDone,
+            0b01 => Dio3::ValidHeader,
+            0b10 => Dio3::PayloadCrcError,
+            0b11 => Dio3::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio4 {
-    CadDetected,
-    PllLock,
-    Nop = 3,
+    #[default]
+    CadDetected = 0b00,
+    PllLock = 0b01,
+    Nop = 0b11,
 }
 
 impl Dio4 {
     fn from(value: u8) -> Self {
         match value {
-            0 => Dio4::CadDetected,
-            1 | 2 => Dio4::PllLock,
-            3 => Dio4::Nop,
+            0b00 => Dio4::CadDetected,
+            0b01 | 0b10 => Dio4::PllLock,
+            0b11 => Dio4::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Dio5 {
-    ModeReady,
-    ClkOut,
-    Nop = 3,
+    #[default]
+    ModeReady = 0b00,
+    ClkOut = 0b01,
+    Nop = 0b11,
 }
 
 impl Dio5 {
     fn from(value: u8) -> Self {
         match value {
-            0 => Dio5::ModeReady,
-            1 | 2 => Dio5::ClkOut,
-            3 => Dio5::Nop,
+            0b00 => Dio5::ModeReady,
+            0b01 | 0b10 => Dio5::ClkOut,
+            0b11 => Dio5::Nop,
             _ => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum MapPreambleDetect {
+    #[default]
     Rssi,
     PreambleDetect,
 }
@@ -1149,7 +1527,7 @@ impl MapPreambleDetect {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegDioMapping {
     pub dio0_mapping: Dio0, // 7-6    1st byte
     pub dio1_mapping: Dio1, // 5-4    1st byte
@@ -1194,17 +1572,18 @@ impl Register<2> for RegDioMapping {
 
 // RegPaDac
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum PaDac {
-    Default = 4,
-    Pa20dbm = 7, // +20dBm on PA_BOOST when OutputPower=15
+    #[default]
+    Default = 0x04,
+    Pa20dbm = 0x07, // +20dBm on PA_BOOST when OutputPower=15
 }
 
 impl PaDac {
     fn from(value: u8) -> Self {
         match value {
-            4 => PaDac::Default,
-            7 => PaDac::Pa20dbm,
+            0x04 => PaDac::Default,
+            0x07 => PaDac::Pa20dbm,
             _ => unreachable!(),
         }
     }
@@ -1219,14 +1598,14 @@ impl From<bool> for PaDac {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegPaDac {
     // reserved retain default 7-3
     pub pa_dac: PaDac, //      2-0
 }
 
 impl Register<1> for RegPaDac {
-    const ADDRESS: RegAddress = RegAddress::DioMapping;
+    const ADDRESS: RegAddress = RegAddress::PaDac;
 
     fn encode(self) -> [u8; 1] {
         [0x10 // reserved retain default value
@@ -1234,7 +1613,7 @@ impl Register<1> for RegPaDac {
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        let b = bytes[0];
+        let [b] = bytes;
         RegPaDac {
             // reserved reserved retain default value
             pa_dac: PaDac::from((b >> 0) & 0x7),
