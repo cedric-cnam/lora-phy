@@ -13,21 +13,23 @@
 // limitations under the License.
 //
 
+mod bsp;
 mod error;
-pub mod pinout;
+mod pinout;
+
+pub use error::Error;
+
+////////////////////////////////////////////////////
+// HAL for the Dragino LoRa GPS HAT for Raspberry Pi
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use rppal::{gpio, spi};
 
-use super::{Hal, IrqMode, PullMode, Result};
+use super::{Hal, IrqMode, PullMode};
 
-pub use error::Error;
-use pinout as pins;
-
-////////////////////////////////////////////////////
-// HAL for the Dragino LoRa GPS HAT for Raspberry Pi
+type Result<T> = std::result::Result<T, Error>;
 
 struct InputPin {
     internal: gpio::InputPin,
@@ -59,11 +61,11 @@ impl RpiHal {
             input_pins: HashMap::new(),
         };
 
-        rpi.gpio_init_out(pins::NSS, 1)?;
-        rpi.gpio_init_in(pins::DIO_0, PullMode::Down, IrqMode::RisingEdge)?;
-        rpi.gpio_init_in(pins::DIO_1, PullMode::Down, IrqMode::Both)?;
-        rpi.gpio_init_in(pins::DIO_2, PullMode::Down, IrqMode::RisingEdge)?;
-        rpi.gpio_init_in(pins::NRST, PullMode::Off, IrqMode::Disabled)?;
+        rpi.gpio_init_out(pinout::NSS, 1)?;
+        rpi.gpio_init_in(pinout::DIO_0, PullMode::Down, IrqMode::RisingEdge)?;
+        rpi.gpio_init_in(pinout::DIO_1, PullMode::Down, IrqMode::Both)?;
+        rpi.gpio_init_in(pinout::DIO_2, PullMode::Down, IrqMode::RisingEdge)?;
+        rpi.gpio_init_in(pinout::NRST, PullMode::Off, IrqMode::Disabled)?;
 
         Ok(rpi)
     }
@@ -91,6 +93,15 @@ impl From<IrqMode> for gpio::Trigger {
 }
 
 impl Hal for RpiHal {
+    type Error = Error;
+    type Sx1276Bsp = bsp::DraginoHat;
+
+    const NRST: u8 = pinout::NRST;
+    const DIO_0: u8 = pinout::DIO_0;
+    const DIO_1: u8 = pinout::DIO_1;
+    const DIO_2: u8 = pinout::DIO_2;
+    const NSS: u8 = pinout::NSS;
+
     fn spi_write(&mut self, buffer: &[u8]) -> Result<()> {
         (self.spi.write(buffer)? == buffer.len())
             .then_some(())

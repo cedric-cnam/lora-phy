@@ -15,35 +15,32 @@
 
 use std::fmt;
 
-use super::{hal, registers as reg};
+use super::registers;
+use crate::hal;
 
 #[derive(Debug)]
-pub enum Error {
-    Hal(hal::Error),
-    Register(reg::Error),
-    PayloadLength(usize),
+pub enum Error<T: hal::Hal> {
+    Hal(T::Error),
+    Register(registers::Error),
 }
 
-impl fmt::Display for Error {
+impl<T: hal::Hal> fmt::Display for Error<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Error::Hal(ref err) => write!(f, "HAL error: {err}"),
-            Error::Register(ref err) => write!(f, "Register error: {err}"),
-            Error::PayloadLength(v) => {
-                write!(f, "Payload length too big (max: 255): {v})")
-            }
+            Self::Hal(ref err) => write!(f, "HAL error: {err}"),
+            Self::Register(ref err) => write!(f, "Register error: {err}"),
         }
     }
 }
 
-impl From<hal::Error> for Error {
-    fn from(err: hal::Error) -> Self {
-        Error::Hal(err)
+impl<T: hal::Hal> From<registers::Error> for Error<T> {
+    fn from(err: registers::Error) -> Self {
+        Self::Register(err)
     }
 }
 
-impl From<reg::Error> for Error {
-    fn from(err: reg::Error) -> Self {
-        Error::Register(err)
+impl From<hal::drpi::Error> for Error<hal::drpi::RpiHal> {
+    fn from(value: hal::drpi::Error) -> Self {
+        Self::Hal(value)
     }
 }

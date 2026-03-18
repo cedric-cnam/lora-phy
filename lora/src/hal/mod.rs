@@ -13,15 +13,15 @@
 // limitations under the License.
 //
 
-mod drpi; // Dragino LoRa GPS HAT
+pub mod drpi; // Dragino LoRa GPS HAT
 
 //////////////////////////////
 // Hardware Abstraction Layer
 
-// expose HAL implementation (this should be a feature)
-pub use drpi::{Error, RpiHal, pinout};
-
+use std::result::Result;
 use std::time::Duration;
+
+use crate::ral::sx1276;
 
 // Input types
 
@@ -40,34 +40,44 @@ pub enum IrqMode {
     Both = 3,
 }
 
-// Output types
-
-type Result<T> = std::result::Result<T, Error>;
-
 /* Functions that go here are hal_ */
 
 pub trait Hal {
-    fn spi_write(&mut self, buffer: &[u8]) -> Result<()>;
-    fn spi_read(&mut self, buffer: &mut [u8]) -> Result<()>;
+    type Error: std::fmt::Display;
+    type Sx1276Bsp: sx1276::bsp::Bsp;
 
-    fn gpio_init_out(&mut self, pin: u8, value: u8) -> Result<()>;
-    fn gpio_init_in(&mut self, pin: u8, pull_mode: PullMode, irq_mode: IrqMode) -> Result<()>;
-    fn gpio_irq_deinit(&mut self) -> Result<()>;
+    const NRST: u8;
+    const DIO_0: u8;
+    const DIO_1: u8;
+    const DIO_2: u8;
+    const NSS: u8;
 
-    fn gpio_irq_attach(&mut self, pin: u8) -> Result<()>;
-    fn gpio_irq_detach(&mut self, pin: u8) -> Result<()>;
+    fn spi_write(&mut self, buffer: &[u8]) -> Result<(), Self::Error>;
+    fn spi_read(&mut self, buffer: &mut [u8]) -> Result<(), Self::Error>;
+
+    fn gpio_init_out(&mut self, pin: u8, value: u8) -> Result<(), Self::Error>;
+    fn gpio_init_in(
+        &mut self,
+        pin: u8,
+        pull_mode: PullMode,
+        irq_mode: IrqMode,
+    ) -> Result<(), Self::Error>;
+    fn gpio_irq_deinit(&mut self) -> Result<(), Self::Error>;
+
+    fn gpio_irq_attach(&mut self, pin: u8) -> Result<(), Self::Error>;
+    fn gpio_irq_detach(&mut self, pin: u8) -> Result<(), Self::Error>;
 
     // With sync irq mgmt no need for this, irq blocking is managed externally with poll
     // Originally, only used for safe concurrent access (read/write) to downlink fifo buffer
     // fn gpio_irq_enable(&mut self);
     // fn gpio_irq_disable(&mut self);
 
-    fn gpio_set_value(&mut self, pin: u8, value: u8) -> Result<()>;
-    fn gpio_get_value(&mut self, pin: u8) -> Result<u8>;
+    fn gpio_set_value(&mut self, pin: u8, value: u8) -> Result<(), Self::Error>;
+    fn gpio_get_value(&mut self, pin: u8) -> Result<u8, Self::Error>;
 
     fn poll_interrupts(
         &mut self,
         reset_pending: bool,
         timeout: Option<Duration>,
-    ) -> Result<Option<u8>>;
+    ) -> Result<Option<u8>, Self::Error>;
 }

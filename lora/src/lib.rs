@@ -13,6 +13,10 @@
 // limitations under the License.
 //
 
+mod error;
+mod hal;
+mod ral;
+
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
 //
 // Sources:
@@ -20,60 +24,26 @@
 //  - [SX1276/7/8/9 Datasheet Rev.7]
 //
 
-mod hal;
-mod ral;
+use std::time;
 
-use std::{fmt, time};
+use error::Error;
+use hal::drpi::RpiHal;
+use ral::sx1276::Sx1276Ral;
+use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral};
 
-use hal::RpiHal;
-use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral, Sx1276, registers as reg};
-
-#[derive(Debug)]
-pub enum Error {
-    HalError(hal::Error),
-    RalError(ral::Error),
-    UnknownTransceiver,
-    PayloadCrcError,
-    PayloadLenOver255,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Error::HalError(ref err) => write!(f, "HAL error: {err}"),
-            Error::RalError(ref err) => write!(f, "RAL error: {err}"),
-            Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
-            Error::PayloadCrcError => write!(f, "CRC error during Rx"),
-            Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
-        }
-    }
-}
-
-impl From<hal::Error> for Error {
-    fn from(err: hal::Error) -> Self {
-        Error::HalError(err)
-    }
-}
-
-impl From<ral::Error> for Error {
-    fn from(err: ral::Error) -> Self {
-        Error::RalError(err)
-    }
-}
-
-type Result<T> = std::result::Result<T, Error>;
+type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 
 const LORAWAN_SYNC_WORD: u8 = 0x34;
 
 pub struct LoraModem {
-    ral: Sx1276<RpiHal>,
+    ral: Sx1276Ral<RpiHal>,
 }
 
 impl LoraModem {
     pub fn init() -> Result<Self> {
         let hal = RpiHal::init()?;
 
-        let mut ral = Sx1276::new(hal);
+        let mut ral = Sx1276Ral::new(hal);
         ral.reset()?;
         ral.init()?;
         ral.set_sleep()?;
@@ -88,7 +58,7 @@ impl LoraModem {
 
         let tx_params = ParamsLora {
             mod_params: LoraModParams {
-                sf: reg::SpreadingFactor::SF7,
+                sf: ral::SpreadingFactor::SF7,
                 ..Default::default()
             },
             pkt_params: LoraPktParams {
@@ -102,7 +72,7 @@ impl LoraModem {
         };
 
         self.ral.setup_lora(tx_params)?;
-        self.ral.set_dio_irq_params(vec![reg::IrqFlag::TxDone])?;
+        self.ral.set_dio_irq_params(vec![ral::IrqFlag::TxDone])?;
         self.ral.set_pkt_payload(data)?;
         self.ral.set_tx()?;
 

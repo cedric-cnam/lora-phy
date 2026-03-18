@@ -14,183 +14,80 @@
 //
 
 mod error;
-pub mod registers;
+mod registers;
 
-use std::{thread, time};
-
-use crate::hal::{self, Hal, IrqMode, PullMode, pinout as pins};
-
-use super::{IrqOutcome, LoraModParams, LoraPktParams, PacketType, ParamsLora, Ral, Result};
-
+pub mod bsp;
 pub use error::Error;
-use registers::*;
-
-impl TryFrom<usize> for RegPayloadLength {
-    type Error = Error;
-
-    fn try_from(value: usize) -> Result<Self> {
-        if value > 255 {
-            Err(Error::PayloadLength(value))
-        } else {
-            Ok(RegPayloadLength(value as u8))
-        }
-    }
-}
 
 ///////////////////////////////////
-/// SX1276 RAL implementation
+// SX1276 RAL implementation
+
+use std::result::Result;
+use std::{thread, time};
+
+use crate::hal::{Hal, IrqMode, PullMode};
+
+use super::{IrqFlag, IrqOutcome, ParamsLora, Ral};
+use super::{LoraModParams, LoraPktParams, PacketType, SpreadingFactor};
+
+use bsp::Bsp;
+use registers::*;
 
 const SX1276_VERSION: u8 = 0x12;
 
 /// Threshold between low and high RF bands (i.e.: 433 MHz and 868/915 MHz)
-const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct BspTxCfgOutputParams {
-    pa_cfg: PaCfgParams,
-    pa_ramp_time: PaRampTime,
-    chip_output_pwr_in_dbm_configured: i8,
-    chip_output_pwr_in_dbm_expected: i8,
-}
-
-trait Sx1276Bsp {
-    fn get_tx_cfg<T: Hal>(
-        context: &Sx1276<T>, // RAL context
-        system_output_pwr_in_dbm: i8,
-        freq_in_hz: u32,
-    ) -> BspTxCfgOutputParams;
-
-    fn get_ocp_value<T: Hal>(
-        context: &Sx1276<T>,          // RAL context
-        ocp_trim_value: &mut OcpTrim, // current ocp_trim_value
-    );
-}
-
-enum MbedShield {
-    SX1276MB1LAS,
-    SX1276MB1MAS,
-}
-
-// This may need to be revised as it is for another board
-// https://os.mbed.com/components/SX1276MB1xAS
-const SX1276_MBED_SHIELD: MbedShield = MbedShield::SX1276MB1MAS;
-
-struct DraginoHatSx1276Bsp;
-
-impl Sx1276Bsp for DraginoHatSx1276Bsp {
-    fn get_tx_cfg<T: Hal>(
-        _: &Sx1276<T>, // RAL context
-        system_output_pwr_in_dbm: i8,
-        freq_in_hz: u32,
-    ) -> BspTxCfgOutputParams {
-        // SX1276MB1LAS: in EU pa_select=BOOST, is_20_dbm_output_on=true
-        // SX1276MB1MAS: pa_select=RFO, is_20_dbm_output_on=false
-        let pa_cfg = match SX1276_MBED_SHIELD {
-            MbedShield::SX1276MB1LAS => {
-                if freq_in_hz > RF_FREQUENCY_MID_BAND_THRESHOLD {
-                    PaCfgParams {
-                        pa_select: PaSelect::PaBoost,
-                        is_20_dbm_output_on: true,
-                    }
-                } else {
-                    PaCfgParams {
-                        pa_select: PaSelect::Rfo,
-                        is_20_dbm_output_on: false,
-                    }
-                }
-            }
-            MbedShield::SX1276MB1MAS => PaCfgParams {
-                pa_select: PaSelect::Rfo,
-                is_20_dbm_output_on: false,
-            },
-        };
-
-        // SX1276MB1LAS: in EU caps pwr values between 5 and 20
-        // SX1276MB1MAS: always caps pwr values between -4 and 15
-        let chip_output_pwr_in_dbm = {
-            let power = system_output_pwr_in_dbm + 0; // power offset?
-
-            let (max, min) = match pa_cfg.pa_select {
-                PaSelect::PaBoost => {
-                    if pa_cfg.is_20_dbm_output_on {
-                        (5, 20)
-                    } else {
-                        (2, 17)
-                    }
-                }
-                PaSelect::Rfo => (-4, 15),
-            };
-
-            if power < min {
-                min
-            } else if power > max {
-                max
-            } else {
-                power
-            }
-        };
-
-        BspTxCfgOutputParams {
-            pa_cfg,
-            pa_ramp_time: PaRampTime::US40,
-            chip_output_pwr_in_dbm_configured: chip_output_pwr_in_dbm,
-            chip_output_pwr_in_dbm_expected: chip_output_pwr_in_dbm,
-        }
-    }
-
-    fn get_ocp_value<T: Hal>(
-        _: &Sx1276<T>,   // context
-        _: &mut OcpTrim, // ocp_trim_value
-    ) {
-    }
-}
+pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
 
 /* Functions that go here are sx127x_hal_ */
 
 // private radio hardware abstraction layer implementation
 struct Sx1276Hal<T>(T);
 
-impl<T: Hal> Sx1276Hal<T> {
+impl<T> Sx1276Hal<T>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
     fn version() -> u8 {
         SX1276_VERSION
     }
 
-    fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<()> {
+    fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<(), Error<T>> {
         let hal = &mut self.0;
-        hal.gpio_set_value(pins::NSS, 0)?;
+        hal.gpio_set_value(T::NSS, 0)?;
         hal.spi_write(&[addr as u8 | 0x80])?;
         hal.spi_write(data)?;
-        hal.gpio_set_value(pins::NSS, 1)?;
+        hal.gpio_set_value(T::NSS, 1)?;
         Ok(())
     }
 
-    fn read(&mut self, addr: RegAddress, data: &mut [u8]) -> Result<()> {
+    fn read(&mut self, addr: RegAddress, data: &mut [u8]) -> Result<(), Error<T>> {
         let hal = &mut self.0;
-        hal.gpio_set_value(pins::NSS, 0)?;
+        hal.gpio_set_value(T::NSS, 0)?;
         hal.spi_write(&[addr as u8 & !0x80])?;
         hal.spi_read(data)?;
-        hal.gpio_set_value(pins::NSS, 1)?;
+        hal.gpio_set_value(T::NSS, 1)?;
         Ok(())
     }
 
-    fn reset(&mut self) -> Result<()> {
+    fn reset(&mut self) -> Result<(), Error<T>> {
         let hal = &mut self.0;
-        hal.gpio_init_out(pins::NRST, 0)?;
+        hal.gpio_init_out(T::NRST, 0)?;
         thread::sleep(time::Duration::from_micros(1000));
-        hal.gpio_init_in(pins::NRST, PullMode::Off, IrqMode::Disabled)?;
+        hal.gpio_init_in(T::NRST, PullMode::Off, IrqMode::Disabled)?;
         thread::sleep(time::Duration::from_micros(6000));
         Ok(())
     }
 
-    fn get_dio_1_pin_state(&mut self) -> Result<u8> {
-        Ok(self.0.gpio_get_value(pins::DIO_1)?)
+    fn get_dio_1_pin_state(&mut self) -> Result<u8, Error<T>> {
+        Ok(self.0.gpio_get_value(T::DIO_1)?)
     }
 
-    fn dio_irq_attach(&mut self) -> Result<()> {
+    fn dio_irq_attach(&mut self) -> Result<(), Error<T>> {
         let hal = &mut self.0;
-        hal.gpio_irq_attach(pins::DIO_0)?;
-        hal.gpio_irq_attach(pins::DIO_1)?;
-        hal.gpio_irq_attach(pins::DIO_2)?;
+        hal.gpio_irq_attach(T::DIO_0)?;
+        hal.gpio_irq_attach(T::DIO_1)?;
+        hal.gpio_irq_attach(T::DIO_2)?;
         Ok(())
     }
 
@@ -198,7 +95,7 @@ impl<T: Hal> Sx1276Hal<T> {
         &mut self,
         reset_pending: bool,
         timeout: Option<time::Duration>,
-    ) -> Result<Option<u8>> {
+    ) -> Result<Option<u8>, Error<T>> {
         Ok(self.0.poll_interrupts(reset_pending, timeout)?)
     }
 }
@@ -206,12 +103,145 @@ impl<T: Hal> Sx1276Hal<T> {
 /* Functions that go here are ral_ */
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-struct PaCfgParams {
-    pa_select: PaSelect,
-    is_20_dbm_output_on: bool,
+pub enum PaSelect {
+    #[default]
+    Rfo,
+    PaBoost,
 }
 
-pub struct Sx1276<T> {
+impl PaSelect {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => PaSelect::Rfo,
+            1 => PaSelect::PaBoost,
+            _ => unreachable!(),
+        }
+    }
+}
+
+/// Trimming of OCP current in mA
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum OcpTrim {
+    MA45, // I_max = 45 + 5 * OcpTrim as u8 [mA] up to 120mA
+    MA50,
+    MA55,
+    MA60,
+    MA65,
+    MA70,
+    MA75,
+    MA80,
+    MA85,
+    MA90,
+    MA95,
+    #[default]
+    MA100,
+    MA105,
+    MA110,
+    MA115,
+    MA120,
+    MA130, // I_max = -30 + 10 * OcpTrim as u8 [mA] up to 240mA
+    MA140,
+    MA150,
+    MA160,
+    MA170,
+    MA180,
+    MA190,
+    MA200,
+    MA210,
+    MA220,
+    MA230,
+    MA240, // I_max = 240mA for higher register values
+    MAX,
+}
+
+impl OcpTrim {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => OcpTrim::MA45,
+            1 => OcpTrim::MA50,
+            2 => OcpTrim::MA55,
+            3 => OcpTrim::MA60,
+            4 => OcpTrim::MA65,
+            5 => OcpTrim::MA70,
+            6 => OcpTrim::MA75,
+            7 => OcpTrim::MA80,
+            8 => OcpTrim::MA85,
+            9 => OcpTrim::MA90,
+            10 => OcpTrim::MA95,
+            11 => OcpTrim::MA100,
+            12 => OcpTrim::MA105,
+            13 => OcpTrim::MA110,
+            14 => OcpTrim::MA115,
+            15 => OcpTrim::MA120,
+            16 => OcpTrim::MA130,
+            17 => OcpTrim::MA140,
+            18 => OcpTrim::MA150,
+            19 => OcpTrim::MA160,
+            20 => OcpTrim::MA170,
+            21 => OcpTrim::MA180,
+            22 => OcpTrim::MA190,
+            23 => OcpTrim::MA200,
+            24 => OcpTrim::MA210,
+            25 => OcpTrim::MA220,
+            26 => OcpTrim::MA230,
+            27 => OcpTrim::MA240,
+            _ => OcpTrim::MAX,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum PaRampTime {
+    MS3_4,
+    MS2,
+    MS1,
+    US500,
+    US250,
+    US125,
+    US100,
+    US62,
+    US50,
+    #[default]
+    US40,
+    US31,
+    US25,
+    US20,
+    US15,
+    US12,
+    US10,
+}
+
+impl PaRampTime {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => PaRampTime::MS3_4,
+            1 => PaRampTime::MS2,
+            2 => PaRampTime::MS1,
+            3 => PaRampTime::US500,
+            4 => PaRampTime::US250,
+            5 => PaRampTime::US125,
+            6 => PaRampTime::US100,
+            7 => PaRampTime::US62,
+            8 => PaRampTime::US50,
+            9 => PaRampTime::US40,
+            10 => PaRampTime::US31,
+            11 => PaRampTime::US25,
+            12 => PaRampTime::US20,
+            13 => PaRampTime::US15,
+            14 => PaRampTime::US12,
+            15 => PaRampTime::US10,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct PaCfgParams {
+    pub pa_select: PaSelect,
+    pub is_20_dbm_output_on: bool,
+}
+
+pub struct Sx1276Ral<T> {
     hal: Sx1276Hal<T>,
     // Public API handling state
     pkt_type: PacketType,
@@ -233,36 +263,40 @@ pub struct Sx1276<T> {
     reg_lora_sync_word: RegSyncWord,
 }
 
-impl<T: Hal> Sx1276<T> {
-    fn read_register<R: Register<L>, const L: usize>(&mut self) -> Result<R> {
+impl<T> Sx1276Ral<T>
+where
+    T: Hal,
+    Error<T>: From<T::Error> + From<registers::Error>,
+{
+    fn read_register<R: Register<L>, const L: usize>(&mut self) -> Result<R, Error<T>> {
         let mut buffer = [0u8; L];
         self.hal.read(R::ADDRESS, &mut buffer)?;
         Ok(R::decode(&buffer))
     }
 
-    fn write_register<R: Register<L>, const L: usize>(&mut self, reg: R) -> Result<()> {
+    fn write_register<R: Register<L>, const L: usize>(&mut self, reg: R) -> Result<(), Error<T>> {
         let buffer = reg.encode();
         self.hal.write(R::ADDRESS, &buffer)
     }
 
-    fn read_fifo(&mut self, data: &mut [u8]) -> Result<()> {
+    fn read_fifo(&mut self, data: &mut [u8]) -> Result<(), Error<T>> {
         self.hal.read(RegAddress::Fifo, data)
     }
 
-    fn write_fifo(&mut self, data: &[u8]) -> Result<()> {
+    fn write_fifo(&mut self, data: &[u8]) -> Result<(), Error<T>> {
         self.hal.write(RegAddress::Fifo, data)
     }
 
-    fn clear_lora_irq_status(&mut self, flags: &[IrqFlag]) -> Result<()> {
+    fn clear_lora_irq_status(&mut self, flags: &[IrqFlag]) -> Result<(), Error<T>> {
         let flags: Vec<IrqFlag> = flags.iter().cloned().collect();
         self.write_register(RegIrqFlags::from(flags))
     }
 
-    fn get_lora_irq_status(&mut self) -> Result<RegIrqFlags> {
+    fn get_lora_irq_status(&mut self) -> Result<RegIrqFlags, Error<T>> {
         self.read_register()
     }
 
-    fn get_and_clear_lora_irq_status(&mut self) -> Result<RegIrqFlags> {
+    fn get_and_clear_lora_irq_status(&mut self) -> Result<RegIrqFlags, Error<T>> {
         let irq_mask: RegIrqFlags = self.read_register()?;
         if Vec::<IrqFlag>::from(irq_mask).len() != 0 {
             self.write_register(irq_mask)?;
@@ -270,7 +304,7 @@ impl<T: Hal> Sx1276<T> {
         Ok(irq_mask)
     }
 
-    fn get_pkt_type(&mut self) -> Result<PacketType> {
+    fn get_pkt_type(&mut self) -> Result<PacketType, Error<T>> {
         let op_mode: GfskRegOpMode = self.read_register()?;
         if op_mode.long_range_mode {
             self.pkt_type = PacketType::Lora;
@@ -284,12 +318,12 @@ impl<T: Hal> Sx1276<T> {
         Ok(self.pkt_type)
     }
 
-    fn get_op_mode(&mut self) -> Result<OpMode> {
+    fn get_op_mode(&mut self) -> Result<OpMode, Error<T>> {
         let op_mode: LoraRegOpMode = self.read_register()?;
         Ok(op_mode.mode)
     }
 
-    fn set_op_mode(&mut self, mode: OpMode) -> Result<()> {
+    fn set_op_mode(&mut self, mode: OpMode) -> Result<(), Error<T>> {
         // The original lib overwrites the full RegOpMode with the input, practically setting to 0 everithing apart the Mode field.
         // I don't think it is intentional, the internal call to get_op_mode may indicate an attempt to partial overwrite
         match self.get_pkt_type()? {
@@ -306,7 +340,7 @@ impl<T: Hal> Sx1276<T> {
         }
     }
 
-    fn set_ocp_value(&mut self, ocp_trim_value: OcpTrim) -> Result<()> {
+    fn set_ocp_value(&mut self, ocp_trim_value: OcpTrim) -> Result<(), Error<T>> {
         let reg_ocp = RegOcp {
             ocp_on: true,
             ocp_trim: ocp_trim_value,
@@ -320,7 +354,7 @@ impl<T: Hal> Sx1276<T> {
         self.pa_cfg_params = params;
     }
 
-    fn set_tx_params(&mut self, pwr_in_dbm: i8, pa_ramp: PaRampTime) -> Result<()> {
+    fn set_tx_params(&mut self, pwr_in_dbm: i8, pa_ramp: PaRampTime) -> Result<(), Error<T>> {
         let mut pa_config: RegPaConfig = self.read_register()?;
         let mut pa_dac: RegPaDac = self.read_register()?;
 
@@ -357,14 +391,14 @@ impl<T: Hal> Sx1276<T> {
         Ok(())
     }
 
-    fn set_standby(&mut self) -> Result<()> {
+    fn set_standby(&mut self) -> Result<(), Error<T>> {
         self.set_op_mode(OpMode::Stdby)?;
         self.op_mode = OpMode::Stdby;
         Ok(())
     }
 
     // init
-    fn init_reg_defaults(&mut self) -> Result<()> {
+    fn init_reg_defaults(&mut self) -> Result<(), Error<T>> {
         self.set_pkt_type(PacketType::Gfsk)?;
         self.write_register(RegLna {
             lna_gain: LnaGain::G1,
@@ -385,7 +419,7 @@ impl<T: Hal> Sx1276<T> {
     }
 
     // setup_lora
-    fn set_pkt_type(&mut self, pkt_type: PacketType) -> Result<()> {
+    fn set_pkt_type(&mut self, pkt_type: PacketType) -> Result<(), Error<T>> {
         if pkt_type == self.get_pkt_type()? {
             return Ok(());
         }
@@ -447,25 +481,24 @@ impl<T: Hal> Sx1276<T> {
         Ok(())
     }
 
-    fn set_rf_freq(&mut self, freq_in_hz: u32) -> Result<()> {
+    fn set_rf_freq(&mut self, freq_in_hz: u32) -> Result<(), Error<T>> {
         self.write_register(RegFrf { freq_in_hz })?;
         self.rf_freq_in_hz = freq_in_hz;
         Ok(())
     }
 
-    fn set_tx_cfg(&mut self, output_pwr_in_dbm: i8, rf_freq_in_hz: u32) -> Result<()> {
+    fn set_tx_cfg(&mut self, output_pwr_in_dbm: i8, rf_freq_in_hz: u32) -> Result<(), Error<T>> {
         // SX1276MB1LAS: in EU868 pa_select=BOOST, is_20_dbm_output_on=true, caps pwr values between 5 and 20
         // SX1276MB1MAS: pa_select=RFO, is_20_dbm_output_on=false, always caps pwr values between -4 and 15
         // Always sets PaRampTime to 40us
-        let tx_cfg_output_params =
-            DraginoHatSx1276Bsp::get_tx_cfg(self, output_pwr_in_dbm, rf_freq_in_hz);
+        let tx_cfg_output_params = T::Sx1276Bsp::get_tx_cfg(self, output_pwr_in_dbm, rf_freq_in_hz);
 
         // Store pa_cfg (i.e., pa_select, is_20_dbm_output_on) in RAL state
         self.set_pa_cfg(tx_cfg_output_params.pa_cfg);
 
         // Set non-default OCP trim if any
         let mut ocp_trim_value = OcpTrim::MA100;
-        DraginoHatSx1276Bsp::get_ocp_value(self, &mut ocp_trim_value);
+        T::Sx1276Bsp::get_ocp_value(self, &mut ocp_trim_value);
         if ocp_trim_value != OcpTrim::MA100 {
             self.set_ocp_value(ocp_trim_value)?;
         }
@@ -479,7 +512,7 @@ impl<T: Hal> Sx1276<T> {
         )
     }
 
-    fn set_lora_mod_params(&mut self, params: LoraModParams) -> Result<()> {
+    fn set_lora_mod_params(&mut self, params: LoraModParams) -> Result<(), Error<T>> {
         let mut reg_config_1_2: RegModemConfig = self.read_register()?;
         let mut reg_config_3: RegModemConfig3 = self.read_register()?;
         reg_config_1_2.bw = params.bw;
@@ -506,7 +539,7 @@ impl<T: Hal> Sx1276<T> {
         Ok(())
     }
 
-    fn set_lora_pkt_params(&mut self, params: LoraPktParams) -> Result<()> {
+    fn set_lora_pkt_params(&mut self, params: LoraPktParams) -> Result<(), Error<T>> {
         self.set_standby()?;
 
         self.write_register(RegFifoTxBaseAddr(0))?;
@@ -525,7 +558,7 @@ impl<T: Hal> Sx1276<T> {
         Ok(())
     }
 
-    fn set_lora_symb_nb_timeout(&mut self, nb_of_symbs: u8) -> Result<()> {
+    fn set_lora_symb_nb_timeout(&mut self, nb_of_symbs: u8) -> Result<(), Error<T>> {
         if nb_of_symbs != 0 {
             let mut reg_symb_timeout: RegSymbTimeout = self.read_register()?;
             reg_symb_timeout.symb_timeout = (nb_of_symbs as u16).try_into()?;
@@ -535,14 +568,14 @@ impl<T: Hal> Sx1276<T> {
         Ok(())
     }
 
-    fn set_lora_sync_word(&mut self, sync_word: u8) -> Result<()> {
+    fn set_lora_sync_word(&mut self, sync_word: u8) -> Result<(), Error<T>> {
         self.write_register(RegSyncWord(sync_word))?;
         self.reg_lora_sync_word = RegSyncWord(sync_word);
         Ok(())
     }
 
     // set_tx
-    fn update_lora_iq_inverted_regs(&mut self, is_tx_on: bool) -> Result<()> {
+    fn update_lora_iq_inverted_regs(&mut self, is_tx_on: bool) -> Result<(), Error<T>> {
         let mut invert_iq: RegInvertIQ = self.read_register()?;
         let invert_iq2 = if self.invert_iq_is_on {
             if is_tx_on {
@@ -565,10 +598,16 @@ impl<T: Hal> Sx1276<T> {
 }
 
 // wrap the provided base HAL with chip-specific impl of primitives
-impl<T: Hal> Ral<T> for Sx1276<T> {
+impl<T> Ral<T> for Sx1276Ral<T>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
+    type Error = Error<T>;
+
     fn new(hal: T) -> Self {
         // default reg values
-        Sx1276 {
+        Sx1276Ral {
             hal: Sx1276Hal(hal),
             pkt_type: Default::default(),
             pa_cfg_params: Default::default(),
@@ -587,12 +626,12 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         }
     }
 
-    fn reset(&mut self) -> Result<()> {
+    fn reset(&mut self) -> Result<(), Error<T>> {
         self.hal.reset()?;
         Ok(())
     }
 
-    fn init(&mut self) -> Result<()> {
+    fn init(&mut self) -> Result<(), Error<T>> {
         // get_radio_id: unneeded?
         // set timer_handler (not for lora)
         self.hal.dio_irq_attach()?; // store them in sx1276_hal?
@@ -600,13 +639,13 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         Ok(())
     }
 
-    fn set_sleep(&mut self) -> Result<()> {
+    fn set_sleep(&mut self) -> Result<(), Error<T>> {
         self.set_op_mode(OpMode::Sleep)?;
         self.op_mode = OpMode::Sleep;
         Ok(())
     }
 
-    fn setup_lora(&mut self, params: ParamsLora) -> Result<()> {
+    fn setup_lora(&mut self, params: ParamsLora) -> Result<(), Error<T>> {
         self.set_pkt_type(PacketType::Lora)?;
         self.set_rf_freq(params.rf_freq_in_hz)?;
         self.set_tx_cfg(params.output_pwr_in_dbm, params.rf_freq_in_hz)?;
@@ -617,14 +656,14 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         Ok(())
     }
 
-    fn set_dio_irq_params(&mut self, irq: Vec<IrqFlag>) -> Result<()> {
+    fn set_dio_irq_params(&mut self, irq: Vec<IrqFlag>) -> Result<(), Error<T>> {
         if self.pkt_type == PacketType::Lora {
             self.write_register(RegIrqFlagsMask(irq.clone()))?;
         }
         Ok(())
     }
 
-    fn set_pkt_payload(&mut self, buffer: &[u8]) -> Result<()> {
+    fn set_pkt_payload(&mut self, buffer: &[u8]) -> Result<(), Error<T>> {
         // write_buffer
         match self.pkt_type {
             PacketType::Lora => {
@@ -638,7 +677,7 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         Ok(())
     }
 
-    fn set_tx(&mut self) -> Result<()> {
+    fn set_tx(&mut self) -> Result<(), Error<T>> {
         match self.pkt_type {
             PacketType::Lora => {
                 self.update_lora_iq_inverted_regs(true)?;
@@ -655,12 +694,12 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
         &mut self,
         reset_pending: bool,
         timeout: Option<time::Duration>,
-    ) -> Result<Option<IrqOutcome>> {
+    ) -> Result<Option<IrqOutcome>, Error<T>> {
         if let Some(pin) = self.hal.poll_interrupts(reset_pending, timeout)? {
             match pin {
-                pins::DIO_0 => dio_0_irq_lora_handler(self),
-                pins::DIO_1 => dio_1_irq_lora_handler(self),
-                pins::DIO_2 => dio_2_irq_lora_handler(self),
+                x if x == T::DIO_0 => dio_0_irq_lora_handler(self),
+                x if x == T::DIO_1 => dio_1_irq_lora_handler(self),
+                x if x == T::DIO_2 => dio_2_irq_lora_handler(self),
                 _ => Ok(None),
             }
         } else {
@@ -669,7 +708,11 @@ impl<T: Hal> Ral<T> for Sx1276<T> {
     }
 }
 
-fn dio_0_irq_lora_handler<T: Hal>(ral: &mut Sx1276<T>) -> Result<Option<IrqOutcome>> {
+fn dio_0_irq_lora_handler<T>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
     match ral.op_mode {
         OpMode::Rx | OpMode::RxSingle => {
             // RxDone interrupt
@@ -712,7 +755,11 @@ fn dio_0_irq_lora_handler<T: Hal>(ral: &mut Sx1276<T>) -> Result<Option<IrqOutco
     }
 }
 
-fn dio_1_irq_lora_handler<T: Hal>(ral: &mut Sx1276<T>) -> Result<Option<IrqOutcome>> {
+fn dio_1_irq_lora_handler<T: Hal>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
     if ral.hal.get_dio_1_pin_state()? == 0 {
         return Ok(None);
     }
@@ -727,6 +774,10 @@ fn dio_1_irq_lora_handler<T: Hal>(ral: &mut Sx1276<T>) -> Result<Option<IrqOutco
     }
 }
 
-fn dio_2_irq_lora_handler<T: Hal>(_: &mut Sx1276<T>) -> Result<Option<IrqOutcome>> {
+fn dio_2_irq_lora_handler<T: Hal>(_: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
     Ok(None)
 }
