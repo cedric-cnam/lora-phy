@@ -229,7 +229,10 @@ impl GfskModulationType {
         match value {
             0 => GfskModulationType::Fsk,
             1 => GfskModulationType::Ook,
-            _ => unreachable!(), // 3 and 4 reserved
+            v => {
+                eprintln!("GfskModulationType::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // 3 and 4 reserved
         }
     }
 }
@@ -638,7 +641,10 @@ impl LnaGain {
             0x04 => LnaGain::G4,
             0x05 => LnaGain::G5,
             0x06 => LnaGain::G6,
-            _ => unreachable!(),
+            v => {
+                eprintln!("LnaGain::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // unused
         }
     }
 }
@@ -653,7 +659,10 @@ impl LnaBoostLf {
     fn from(value: u8) -> Self {
         match value {
             0x00 => LnaBoostLf::Default,
-            _ => unreachable!(),
+            v => {
+                eprintln!("LnaBoostLf::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
         }
     }
 }
@@ -670,7 +679,10 @@ impl LnaBoostHf {
         match value {
             0x00 => LnaBoostHf::Default,
             0x03 => LnaBoostHf::Boost,
-            _ => unreachable!(),
+            v => {
+                eprintln!("LnaBoostHf::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
         }
     }
 }
@@ -910,7 +922,10 @@ impl Bandwidth {
             7 => Bandwidth::KHz125,
             8 => Bandwidth::KHz250,
             9 => Bandwidth::KHz500,
-            _ => unreachable!(),
+            v => {
+                eprintln!("Bandwidth::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // reserved
         }
     }
 }
@@ -922,7 +937,10 @@ impl CodingRate {
             0x02 => CodingRate::CR4_6,
             0x03 => CodingRate::CR4_7,
             0x04 => CodingRate::CR4_8,
-            _ => unreachable!(),
+            v => {
+                eprintln!("CodingRate::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // reserved
         }
     }
 }
@@ -937,7 +955,10 @@ impl SpreadingFactor {
             10 => SpreadingFactor::SF10,
             11 => SpreadingFactor::SF11,
             12 => SpreadingFactor::SF12,
-            _ => unreachable!(),
+            v => {
+                eprintln!("SpreadingFactor::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // reserved
         }
     }
 }
@@ -1175,7 +1196,10 @@ impl DetectionOptimize {
         match value {
             0x03 => DetectionOptimize::SF7ToSF12,
             0x05 => DetectionOptimize::SF6,
-            _ => unreachable!(),
+            v => {
+                eprintln!("DetectionOptimize::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
         }
     }
 }
@@ -1268,7 +1292,10 @@ impl RegDetectionThreshold {
         match value {
             0x0A => RegDetectionThreshold::SF7ToSF12,
             0x0C => RegDetectionThreshold::SF6,
-            _ => unreachable!(),
+            v => {
+                eprintln!("RegDetectionThreshold::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
         }
     }
 }
@@ -1322,7 +1349,10 @@ impl RegInvertIQ2 {
         match value {
             0x1D => RegInvertIQ2::Normal,
             0x19 => RegInvertIQ2::Inverted,
-            _ => unreachable!(),
+            v => {
+                eprintln!("RegInvertIQ2::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
         }
     }
 }
@@ -1533,7 +1563,10 @@ impl PaDac {
         match value {
             0x04 => PaDac::Default,
             0x07 => PaDac::Pa20dbm,
-            _ => PaDac::Default, // unexpected value in register
+            v => {
+                eprintln!("PaDac::from(u8): unexpected input 0x{v:02X?}");
+                PaDac::Default
+            } // unexpected value in register
         }
     }
 }
