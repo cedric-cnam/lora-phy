@@ -15,9 +15,8 @@
 
 use crate::ral::sx1276;
 
-use sx1276::bsp::{Bsp, TxCfgOutputParams};
-use sx1276::{OcpTrim, PaRampTime, PaSelect};
-use sx1276::{PaCfgParams, RF_FREQUENCY_MID_BAND_THRESHOLD, Sx1276Ral};
+use sx1276::RF_FREQUENCY_MID_BAND_THRESHOLD;
+use sx1276::bsp::*;
 
 ////////////////////////////////////////////////////
 // Board Support Package for the SX127x-specific RAL

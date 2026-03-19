@@ -17,17 +17,33 @@
 
 use std::{thread, time};
 
-use lora::{LoraModem, Result};
+use lora::{self, LoraModem, Result};
 
 const PAYLOAD: &str = "TEST MESSAGE";
 
 fn main() -> Result<()> {
     let mut lora = LoraModem::init()?;
+
+    let tx_params = lora::Params {
+        mod_params: lora::ModParams {
+            sf: lora::SpreadingFactor::SF7,
+            ..Default::default()
+        },
+        pkt_params: lora::PktParams {
+            pld_len_in_bytes: PAYLOAD.len() as u8,
+            ..Default::default()
+        },
+        rf_freq_in_hz: 868100000,
+        output_pwr_in_dbm: 14,
+        sync_word: lora::LORAWAN_SYNC_WORD,
+        ..Default::default()
+    };
+
     let mut count: u32 = 0;
     loop {
         print!("Start TX num {count}...");
         let start = time::Instant::now();
-        lora.send(PAYLOAD.as_bytes())?;
+        lora.send(tx_params, PAYLOAD.as_bytes())?;
         let duration = start.elapsed();
         println!(" ended in {duration:?}");
         count += 1;

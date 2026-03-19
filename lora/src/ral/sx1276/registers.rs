@@ -15,8 +15,7 @@
 
 use std::fmt;
 
-use super::super::{Bandwidth, CodingRate, IrqFlag, SpreadingFactor};
-use super::{OcpTrim, PaRampTime, PaSelect};
+use super::defs::*;
 
 #[derive(Debug)]
 pub enum Error {
@@ -328,6 +327,23 @@ impl Register<3> for RegFrf {
 // RegPaConfig & RegPaRamp
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum PaSelect {
+    #[default]
+    Rfo,
+    PaBoost,
+}
+
+impl PaSelect {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => PaSelect::Rfo,
+            1 => PaSelect::PaBoost,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum MaxPower {
     DBM10_8,
     DBM11_4,
@@ -417,6 +433,51 @@ impl TryFrom<i8> for OutputPower {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum PaRampTime {
+    MS3_4,
+    MS2,
+    MS1,
+    US500,
+    US250,
+    US125,
+    US100,
+    US62,
+    US50,
+    #[default]
+    US40,
+    US31,
+    US25,
+    US20,
+    US15,
+    US12,
+    US10,
+}
+
+impl PaRampTime {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => PaRampTime::MS3_4,
+            1 => PaRampTime::MS2,
+            2 => PaRampTime::MS1,
+            3 => PaRampTime::US500,
+            4 => PaRampTime::US250,
+            5 => PaRampTime::US125,
+            6 => PaRampTime::US100,
+            7 => PaRampTime::US62,
+            8 => PaRampTime::US50,
+            9 => PaRampTime::US40,
+            10 => PaRampTime::US31,
+            11 => PaRampTime::US25,
+            12 => PaRampTime::US20,
+            13 => PaRampTime::US15,
+            14 => PaRampTime::US12,
+            15 => PaRampTime::US10,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegPaConfig {
     pub pa_select: PaSelect,       // 7      1st byte
     pub max_power: MaxPower,       // 6-4    1st byte
@@ -451,6 +512,77 @@ impl Register<2> for RegPaConfig {
 }
 
 // RegOcp
+
+/// Trimming of OCP current in mA
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum OcpTrim {
+    MA45, // I_max = 45 + 5 * OcpTrim as u8 [mA] up to 120mA
+    MA50,
+    MA55,
+    MA60,
+    MA65,
+    MA70,
+    MA75,
+    MA80,
+    MA85,
+    MA90,
+    MA95,
+    #[default]
+    MA100,
+    MA105,
+    MA110,
+    MA115,
+    MA120,
+    MA130, // I_max = -30 + 10 * OcpTrim as u8 [mA] up to 240mA
+    MA140,
+    MA150,
+    MA160,
+    MA170,
+    MA180,
+    MA190,
+    MA200,
+    MA210,
+    MA220,
+    MA230,
+    MA240, // I_max = 240mA for higher register values
+    MAX,
+}
+
+impl OcpTrim {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => OcpTrim::MA45,
+            1 => OcpTrim::MA50,
+            2 => OcpTrim::MA55,
+            3 => OcpTrim::MA60,
+            4 => OcpTrim::MA65,
+            5 => OcpTrim::MA70,
+            6 => OcpTrim::MA75,
+            7 => OcpTrim::MA80,
+            8 => OcpTrim::MA85,
+            9 => OcpTrim::MA90,
+            10 => OcpTrim::MA95,
+            11 => OcpTrim::MA100,
+            12 => OcpTrim::MA105,
+            13 => OcpTrim::MA110,
+            14 => OcpTrim::MA115,
+            15 => OcpTrim::MA120,
+            16 => OcpTrim::MA130,
+            17 => OcpTrim::MA140,
+            18 => OcpTrim::MA150,
+            19 => OcpTrim::MA160,
+            20 => OcpTrim::MA170,
+            21 => OcpTrim::MA180,
+            22 => OcpTrim::MA190,
+            23 => OcpTrim::MA200,
+            24 => OcpTrim::MA210,
+            25 => OcpTrim::MA220,
+            26 => OcpTrim::MA230,
+            27 => OcpTrim::MA240,
+            _ => OcpTrim::MAX,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct RegOcp {
@@ -648,6 +780,22 @@ impl Register<1> for RegFifoRxCurrentAddr {
 
 // RegIrqFlagsMask
 
+impl IrqFlag {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => IrqFlag::CadDetected,
+            1 => IrqFlag::FhssChangeChannel,
+            2 => IrqFlag::CadDone,
+            3 => IrqFlag::TxDone,
+            4 => IrqFlag::ValidHeader,
+            5 => IrqFlag::PayloadCrcError,
+            6 => IrqFlag::RxDone,
+            7 => IrqFlag::RxTimeout,
+            _ => unreachable!(),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct RegIrqFlagsMask(pub Vec<IrqFlag>);
 
@@ -748,6 +896,51 @@ impl Register<1> for RegRxNbBytes {
 }
 
 // RegModemConfig1 & RegModemConfig2
+
+impl Bandwidth {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Bandwidth::KHz7_8,
+            1 => Bandwidth::KHz10_4,
+            2 => Bandwidth::KHz15_6,
+            3 => Bandwidth::KHz20_8,
+            4 => Bandwidth::KHz31_25,
+            5 => Bandwidth::KHz41_7,
+            6 => Bandwidth::KHz62_5,
+            7 => Bandwidth::KHz125,
+            8 => Bandwidth::KHz250,
+            9 => Bandwidth::KHz500,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl CodingRate {
+    fn from(value: u8) -> Self {
+        match value {
+            0x01 => CodingRate::CR4_5,
+            0x02 => CodingRate::CR4_6,
+            0x03 => CodingRate::CR4_7,
+            0x04 => CodingRate::CR4_8,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl SpreadingFactor {
+    fn from(value: u8) -> Self {
+        match value {
+            6 => SpreadingFactor::SF6,
+            7 => SpreadingFactor::SF7,
+            8 => SpreadingFactor::SF8,
+            9 => SpreadingFactor::SF9,
+            10 => SpreadingFactor::SF10,
+            11 => SpreadingFactor::SF11,
+            12 => SpreadingFactor::SF12,
+            _ => unreachable!(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum SymbTimeoutMsb {

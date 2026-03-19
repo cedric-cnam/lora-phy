@@ -18,7 +18,6 @@ mod hal;
 mod registers;
 
 pub mod bsp;
-pub use error::Error;
 
 ///////////////////////////////////
 // SX1276 RAL implementation
@@ -28,11 +27,14 @@ use std::time;
 
 use crate::hal::Hal;
 
-use super::{IrqFlag, IrqOutcome, ParamsLora, Ral};
-use super::{LoraModParams, LoraPktParams, PacketType, SpreadingFactor};
+use super::defs;
+use super::{IrqOutcome, Ral};
 
 use bsp::Bsp;
+use defs::*;
 use registers::*;
+
+pub use error::Error;
 
 /// Threshold between low and high RF bands (i.e.: 433 MHz and 868/915 MHz)
 pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
@@ -40,136 +42,11 @@ pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
 /* Functions that go here are ral_ */
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum PaSelect {
+pub enum PacketType {
+    Lora,
     #[default]
-    Rfo,
-    PaBoost,
-}
-
-impl PaSelect {
-    fn from(value: u8) -> Self {
-        match value {
-            0 => PaSelect::Rfo,
-            1 => PaSelect::PaBoost,
-            _ => unreachable!(),
-        }
-    }
-}
-
-/// Trimming of OCP current in mA
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum OcpTrim {
-    MA45, // I_max = 45 + 5 * OcpTrim as u8 [mA] up to 120mA
-    MA50,
-    MA55,
-    MA60,
-    MA65,
-    MA70,
-    MA75,
-    MA80,
-    MA85,
-    MA90,
-    MA95,
-    #[default]
-    MA100,
-    MA105,
-    MA110,
-    MA115,
-    MA120,
-    MA130, // I_max = -30 + 10 * OcpTrim as u8 [mA] up to 240mA
-    MA140,
-    MA150,
-    MA160,
-    MA170,
-    MA180,
-    MA190,
-    MA200,
-    MA210,
-    MA220,
-    MA230,
-    MA240, // I_max = 240mA for higher register values
-    MAX,
-}
-
-impl OcpTrim {
-    fn from(value: u8) -> Self {
-        match value {
-            0 => OcpTrim::MA45,
-            1 => OcpTrim::MA50,
-            2 => OcpTrim::MA55,
-            3 => OcpTrim::MA60,
-            4 => OcpTrim::MA65,
-            5 => OcpTrim::MA70,
-            6 => OcpTrim::MA75,
-            7 => OcpTrim::MA80,
-            8 => OcpTrim::MA85,
-            9 => OcpTrim::MA90,
-            10 => OcpTrim::MA95,
-            11 => OcpTrim::MA100,
-            12 => OcpTrim::MA105,
-            13 => OcpTrim::MA110,
-            14 => OcpTrim::MA115,
-            15 => OcpTrim::MA120,
-            16 => OcpTrim::MA130,
-            17 => OcpTrim::MA140,
-            18 => OcpTrim::MA150,
-            19 => OcpTrim::MA160,
-            20 => OcpTrim::MA170,
-            21 => OcpTrim::MA180,
-            22 => OcpTrim::MA190,
-            23 => OcpTrim::MA200,
-            24 => OcpTrim::MA210,
-            25 => OcpTrim::MA220,
-            26 => OcpTrim::MA230,
-            27 => OcpTrim::MA240,
-            _ => OcpTrim::MAX,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum PaRampTime {
-    MS3_4,
-    MS2,
-    MS1,
-    US500,
-    US250,
-    US125,
-    US100,
-    US62,
-    US50,
-    #[default]
-    US40,
-    US31,
-    US25,
-    US20,
-    US15,
-    US12,
-    US10,
-}
-
-impl PaRampTime {
-    fn from(value: u8) -> Self {
-        match value {
-            0 => PaRampTime::MS3_4,
-            1 => PaRampTime::MS2,
-            2 => PaRampTime::MS1,
-            3 => PaRampTime::US500,
-            4 => PaRampTime::US250,
-            5 => PaRampTime::US125,
-            6 => PaRampTime::US100,
-            7 => PaRampTime::US62,
-            8 => PaRampTime::US50,
-            9 => PaRampTime::US40,
-            10 => PaRampTime::US31,
-            11 => PaRampTime::US25,
-            12 => PaRampTime::US20,
-            13 => PaRampTime::US15,
-            14 => PaRampTime::US12,
-            15 => PaRampTime::US10,
-            _ => unreachable!(),
-        }
-    }
+    Gfsk,
+    Ook,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -185,8 +62,8 @@ pub struct Sx1276Ral<T> {
     pkt_type: PacketType,
     pa_cfg_params: PaCfgParams,
     rf_freq_in_hz: u32,
-    lora_mod_params: LoraModParams,
-    lora_pkt_params: LoraPktParams,
+    lora_mod_params: ModParams,
+    lora_pkt_params: PktParams,
     // Private API handling state
     op_mode: OpMode,
     is_ook_on: bool,
@@ -450,7 +327,7 @@ where
         )
     }
 
-    fn set_lora_mod_params(&mut self, params: LoraModParams) -> Result<(), Error<T>> {
+    fn set_lora_mod_params(&mut self, params: ModParams) -> Result<(), Error<T>> {
         let mut reg_config_1_2: RegModemConfig = self.read_register()?;
         let mut reg_config_3: RegModemConfig3 = self.read_register()?;
         reg_config_1_2.bw = params.bw;
@@ -477,7 +354,7 @@ where
         Ok(())
     }
 
-    fn set_lora_pkt_params(&mut self, params: LoraPktParams) -> Result<(), Error<T>> {
+    fn set_lora_pkt_params(&mut self, params: PktParams) -> Result<(), Error<T>> {
         self.set_standby()?;
 
         self.write_register(RegFifoTxBaseAddr(0))?;
@@ -583,7 +460,7 @@ where
         Ok(())
     }
 
-    fn setup_lora(&mut self, params: ParamsLora) -> Result<(), Error<T>> {
+    fn setup_lora(&mut self, params: Params) -> Result<(), Error<T>> {
         self.set_pkt_type(PacketType::Lora)?;
         self.set_rf_freq(params.rf_freq_in_hz)?;
         self.set_tx_cfg(params.output_pwr_in_dbm, params.rf_freq_in_hz)?;

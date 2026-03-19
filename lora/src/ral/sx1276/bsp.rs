@@ -13,8 +13,10 @@
 // limitations under the License.
 //
 
-use super::{OcpTrim, PaCfgParams, PaRampTime, Sx1276Ral};
 use crate::hal::Hal;
+
+pub use super::registers::{OcpTrim, PaRampTime, PaSelect};
+pub use super::{PaCfgParams, Sx1276Ral};
 
 /* Functions that go here are ral_sx127x_bsp.h */
 

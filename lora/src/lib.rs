@@ -17,7 +17,7 @@ mod error;
 mod hal;
 mod ral;
 
-pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
+pub use ral::defs::*;
 
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
 //
@@ -29,12 +29,14 @@ pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 use std::time;
 
 use error::Error;
-use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral};
+use ral::Ral;
 
 use hal::drpi::RpiHal;
 use ral::sx1276::Sx1276Ral;
 
-const LORAWAN_SYNC_WORD: u8 = 0x34;
+pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
+
+pub const LORAWAN_SYNC_WORD: u8 = 0x34;
 
 pub struct LoraModem {
     ral: Sx1276Ral<RpiHal>,
@@ -52,28 +54,13 @@ impl LoraModem {
         Ok(LoraModem { ral })
     }
 
-    pub fn send(&mut self, data: &[u8]) -> Result<()> {
+    pub fn send(&mut self, tx_params: Params, data: &[u8]) -> Result<()> {
         if data.len() > 255 {
             return Err(Error::PayloadLenOver255);
         }
 
-        let tx_params = ParamsLora {
-            mod_params: LoraModParams {
-                sf: ral::SpreadingFactor::SF7,
-                ..Default::default()
-            },
-            pkt_params: LoraPktParams {
-                pld_len_in_bytes: data.len() as u8,
-                ..Default::default()
-            },
-            rf_freq_in_hz: 868100000,
-            output_pwr_in_dbm: 14,
-            sync_word: LORAWAN_SYNC_WORD,
-            ..Default::default()
-        };
-
         self.ral.setup_lora(tx_params)?;
-        self.ral.set_dio_irq_params(vec![ral::IrqFlag::TxDone])?;
+        self.ral.set_dio_irq_params(vec![IrqFlag::TxDone])?;
         self.ral.set_pkt_payload(data)?;
         self.ral.set_tx()?;
 
