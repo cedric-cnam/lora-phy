@@ -82,11 +82,11 @@ impl LoraModem {
             .poll_interrupts(false, Some(time::Duration::from_secs(2)))?
         {
             match outcome {
-                ral::IrqOutcome::TxDone => todo!(),
-                _ => unreachable!(),
+                ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {
-            Ok(())
+            Err(Error::NoOutcome)
         }
     }
 }

@@ -25,9 +25,11 @@ fn main() -> Result<()> {
     let mut lora = LoraModem::init()?;
     let mut count: u32 = 0;
     loop {
-        println!("Start TX num {count}");
+        print!("Start TX num {count}...");
+        let start = time::Instant::now();
         lora.send(PAYLOAD.as_bytes())?;
-        println!("End TX num {count}");
+        let duration = start.elapsed();
+        println!(" ended in {duration:?}");
         count += 1;
         thread::sleep(time::Duration::from_secs(1));
     }

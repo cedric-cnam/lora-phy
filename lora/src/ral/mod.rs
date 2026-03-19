@@ -195,7 +195,7 @@ impl Default for ParamsLora {
 
 // Output types
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum IrqOutcome {
     PayloadCrcError,
     RxDone(Vec<u8>),

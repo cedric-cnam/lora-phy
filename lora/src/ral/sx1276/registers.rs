@@ -1340,7 +1340,7 @@ impl PaDac {
         match value {
             0x04 => PaDac::Default,
             0x07 => PaDac::Pa20dbm,
-            _ => unreachable!(),
+            _ => PaDac::Default, // unexpected value in register
         }
     }
 }
@@ -1371,7 +1371,7 @@ impl Register<1> for RegPaDac {
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegPaDac {
-            // reserved reserved retain default value
+            // reserved retain default value
             pa_dac: PaDac::from((b >> 0) & 0x7),
         }
     }

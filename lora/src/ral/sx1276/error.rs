@@ -22,6 +22,8 @@ use crate::hal;
 pub enum Error<T: hal::Hal> {
     Hal(T::Error),
     Register(registers::Error),
+    UnexpectedIrqPin(u8),
+    PollIrqTimeout,
 }
 
 impl<T: hal::Hal> fmt::Display for Error<T> {
@@ -29,6 +31,8 @@ impl<T: hal::Hal> fmt::Display for Error<T> {
         match *self {
             Self::Hal(ref err) => write!(f, "HAL error: {err}"),
             Self::Register(ref err) => write!(f, "Register error: {err}"),
+            Self::PollIrqTimeout => write!(f, "Expected IRQ from chip but none found"),
+            Self::UnexpectedIrqPin(p) => write!(f, "IRQ found on unhandled pin {p}"),
         }
     }
 }

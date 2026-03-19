@@ -638,10 +638,10 @@ where
                 x if x == T::DIO_0 => dio_0_irq_lora_handler(self),
                 x if x == T::DIO_1 => dio_1_irq_lora_handler(self),
                 x if x == T::DIO_2 => dio_2_irq_lora_handler(self),
-                _ => Ok(None),
+                v => Err(Error::UnexpectedIrqPin(v)),
             }
         } else {
-            Ok(None)
+            Err(Error::PollIrqTimeout)
         }
     }
 }

@@ -24,16 +24,20 @@ pub enum Error<H: hal::Hal, R: ral::Ral<H>> {
     UnknownTransceiver,
     PayloadCrcError,
     PayloadLenOver255,
+    UnexpectedOutcome(ral::IrqOutcome),
+    NoOutcome,
 }
 
 impl<H: hal::Hal, R: ral::Ral<H>> fmt::Display for Error<H, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Error::HalError(ref err) => write!(f, "HAL error: {err}"),
-            Error::RalError(ref err) => write!(f, "RAL error: {err}"),
+        match self {
+            Error::HalError(err) => write!(f, "HAL error: {err}"),
+            Error::RalError(err) => write!(f, "RAL error: {err}"),
             Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
             Error::PayloadCrcError => write!(f, "CRC error during Rx"),
             Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
+            Error::UnexpectedOutcome(out) => write!(f, "Unexpected IRQ outcome: {out}"),
+            Error::NoOutcome => write!(f, "No IRQ outcome returned"),
         }
     }
 }
