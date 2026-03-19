@@ -38,18 +38,19 @@ impl<H: hal::Hal, R: ral::Ral<H>> fmt::Display for Error<H, R> {
     }
 }
 
-impl From<hal::drpi::Error>
-    for Error<hal::drpi::RpiHal, ral::sx1276::Sx1276Ral<hal::drpi::RpiHal>>
-{
-    fn from(value: hal::drpi::Error) -> Self {
+// Sx1276 RAL + RPi HAL error conversion
+
+use hal::drpi::{Error as RpiError, RpiHal};
+use ral::sx1276::{Error as Sx1276Error, Sx1276Ral};
+
+impl From<RpiError> for Error<RpiHal, Sx1276Ral<RpiHal>> {
+    fn from(value: RpiError) -> Self {
         Self::HalError(value)
     }
 }
 
-impl From<ral::sx1276::Error<hal::drpi::RpiHal>>
-    for Error<hal::drpi::RpiHal, ral::sx1276::Sx1276Ral<hal::drpi::RpiHal>>
-{
-    fn from(value: ral::sx1276::Error<hal::drpi::RpiHal>) -> Self {
+impl From<Sx1276Error<RpiHal>> for Error<RpiHal, Sx1276Ral<RpiHal>> {
+    fn from(value: Sx1276Error<RpiHal>) -> Self {
         Self::RalError(value)
     }
 }

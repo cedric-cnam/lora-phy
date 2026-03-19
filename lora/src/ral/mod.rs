@@ -18,10 +18,9 @@ pub mod sx1276; // SX1276 Semtech LoRa chip
 ////////////////////////////
 // Radio Abstraction Layer
 
-use std::result::Result;
 use std::{fmt, time};
 
-use crate::hal::Hal;
+use crate::hal;
 
 // Input types
 
@@ -221,7 +220,7 @@ impl fmt::Display for IrqOutcome {
 
 // RAL interface
 
-pub trait Ral<T: Hal> {
+pub trait Ral<T: hal::Hal> {
     type Error: std::fmt::Display;
 
     fn new(hal: T) -> Self;

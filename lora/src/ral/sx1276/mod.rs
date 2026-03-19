@@ -14,6 +14,7 @@
 //
 
 mod error;
+mod hal;
 mod registers;
 
 pub mod bsp;
@@ -23,9 +24,9 @@ pub use error::Error;
 // SX1276 RAL implementation
 
 use std::result::Result;
-use std::{thread, time};
+use std::time;
 
-use crate::hal::{Hal, IrqMode, PullMode};
+use crate::hal::Hal;
 
 use super::{IrqFlag, IrqOutcome, ParamsLora, Ral};
 use super::{LoraModParams, LoraPktParams, PacketType, SpreadingFactor};
@@ -33,72 +34,8 @@ use super::{LoraModParams, LoraPktParams, PacketType, SpreadingFactor};
 use bsp::Bsp;
 use registers::*;
 
-const SX1276_VERSION: u8 = 0x12;
-
 /// Threshold between low and high RF bands (i.e.: 433 MHz and 868/915 MHz)
 pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
-
-/* Functions that go here are sx127x_hal_ */
-
-// private radio hardware abstraction layer implementation
-struct Sx1276Hal<T>(T);
-
-impl<T> Sx1276Hal<T>
-where
-    T: Hal,
-    Error<T>: From<T::Error>,
-{
-    fn version() -> u8 {
-        SX1276_VERSION
-    }
-
-    fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<(), Error<T>> {
-        let hal = &mut self.0;
-        hal.gpio_set_value(T::NSS, 0)?;
-        hal.spi_write(&[addr as u8 | 0x80])?;
-        hal.spi_write(data)?;
-        hal.gpio_set_value(T::NSS, 1)?;
-        Ok(())
-    }
-
-    fn read(&mut self, addr: RegAddress, data: &mut [u8]) -> Result<(), Error<T>> {
-        let hal = &mut self.0;
-        hal.gpio_set_value(T::NSS, 0)?;
-        hal.spi_write(&[addr as u8 & !0x80])?;
-        hal.spi_read(data)?;
-        hal.gpio_set_value(T::NSS, 1)?;
-        Ok(())
-    }
-
-    fn reset(&mut self) -> Result<(), Error<T>> {
-        let hal = &mut self.0;
-        hal.gpio_init_out(T::NRST, 0)?;
-        thread::sleep(time::Duration::from_micros(1000));
-        hal.gpio_init_in(T::NRST, PullMode::Off, IrqMode::Disabled)?;
-        thread::sleep(time::Duration::from_micros(6000));
-        Ok(())
-    }
-
-    fn get_dio_1_pin_state(&mut self) -> Result<u8, Error<T>> {
-        Ok(self.0.gpio_get_value(T::DIO_1)?)
-    }
-
-    fn dio_irq_attach(&mut self) -> Result<(), Error<T>> {
-        let hal = &mut self.0;
-        hal.gpio_irq_attach(T::DIO_0)?;
-        hal.gpio_irq_attach(T::DIO_1)?;
-        hal.gpio_irq_attach(T::DIO_2)?;
-        Ok(())
-    }
-
-    fn poll_interrupts(
-        &mut self,
-        reset_pending: bool,
-        timeout: Option<time::Duration>,
-    ) -> Result<Option<u8>, Error<T>> {
-        Ok(self.0.poll_interrupts(reset_pending, timeout)?)
-    }
-}
 
 /* Functions that go here are ral_ */
 
@@ -242,7 +179,7 @@ pub struct PaCfgParams {
 }
 
 pub struct Sx1276Ral<T> {
-    hal: Sx1276Hal<T>,
+    hal: hal::Sx1276Hal<T>,
     // Public API handling state
     pkt_type: PacketType,
     pa_cfg_params: PaCfgParams,
@@ -276,15 +213,15 @@ where
 
     fn write_register<R: Register<L>, const L: usize>(&mut self, reg: R) -> Result<(), Error<T>> {
         let buffer = reg.encode();
-        self.hal.write(R::ADDRESS, &buffer)
+        Ok(self.hal.write(R::ADDRESS, &buffer)?)
     }
 
     fn read_fifo(&mut self, data: &mut [u8]) -> Result<(), Error<T>> {
-        self.hal.read(RegAddress::Fifo, data)
+        Ok(self.hal.read(RegAddress::Fifo, data)?)
     }
 
     fn write_fifo(&mut self, data: &[u8]) -> Result<(), Error<T>> {
-        self.hal.write(RegAddress::Fifo, data)
+        Ok(self.hal.write(RegAddress::Fifo, data)?)
     }
 
     fn clear_lora_irq_status(&mut self, flags: &[IrqFlag]) -> Result<(), Error<T>> {
@@ -608,7 +545,7 @@ where
     fn new(hal: T) -> Self {
         // default reg values
         Sx1276Ral {
-            hal: Sx1276Hal(hal),
+            hal: hal::Sx1276Hal(hal),
             pkt_type: Default::default(),
             pa_cfg_params: Default::default(),
             rf_freq_in_hz: RegFrf::default().freq_in_hz,

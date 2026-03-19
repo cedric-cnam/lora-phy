@@ -39,8 +39,12 @@ impl<T: hal::Hal> From<registers::Error> for Error<T> {
     }
 }
 
-impl From<hal::drpi::Error> for Error<hal::drpi::RpiHal> {
-    fn from(value: hal::drpi::Error) -> Self {
+// RPi HAL error conversion
+
+use hal::drpi::{Error as RpiError, RpiHal};
+
+impl From<RpiError> for Error<RpiHal> {
+    fn from(value: RpiError) -> Self {
         Self::Hal(value)
     }
 }
