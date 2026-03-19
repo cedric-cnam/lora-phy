@@ -21,6 +21,8 @@ use lora::{self, LoraModem, Result};
 
 const PAYLOAD: &str = "TEST MESSAGE";
 
+const SLEEP_DURATION: time::Duration = time::Duration::from_secs(1);
+
 fn main() -> Result<()> {
     let mut lora = LoraModem::init()?;
 
@@ -47,6 +49,7 @@ fn main() -> Result<()> {
         let duration = start.elapsed();
         println!(" ended in {duration:?}");
         count += 1;
-        thread::sleep(time::Duration::from_secs(1));
+        assert!(SLEEP_DURATION > duration);
+        thread::sleep(SLEEP_DURATION - duration);
     }
 }
