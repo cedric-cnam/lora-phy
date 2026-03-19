@@ -20,9 +20,11 @@ use super::{OcpTrim, PaRampTime, PaSelect};
 
 #[derive(Debug)]
 pub enum Error {
+    // converstion from other type
     OutputPower(i8),
-    SymbTimeout(u8),
+    SymbTimeout(u16),
     PayloadLength(usize),
+    // unexpected hw register value
 }
 
 impl fmt::Display for Error {
@@ -768,18 +770,6 @@ impl SymbTimeoutMsb {
     }
 }
 
-impl TryFrom<u8> for SymbTimeoutMsb {
-    type Error = Error;
-
-    fn try_from(value: u8) -> Result<Self> {
-        if value > 3 {
-            Err(Error::SymbTimeout(value))
-        } else {
-            Ok(SymbTimeoutMsb::from(value))
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegModemConfig {
     pub bw: Bandwidth,                 // 7-4    1st byte
@@ -842,8 +832,13 @@ impl TryFrom<u16> for SymbTimeout {
     type Error = Error;
 
     fn try_from(value: u16) -> Result<Self> {
-        let msb = SymbTimeoutMsb::try_from((value >> 8) as u8)?;
-        Ok(SymbTimeout(msb, value as u8))
+        let msb = (value >> 8) as u8;
+        if msb > 3 {
+            Err(Error::SymbTimeout(value))
+        } else {
+            let msb = SymbTimeoutMsb::from(msb);
+            Ok(SymbTimeout(msb, value as u8))
+        }
     }
 }
 

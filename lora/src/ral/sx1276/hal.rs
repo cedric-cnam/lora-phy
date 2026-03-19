@@ -24,6 +24,7 @@ use super::registers::RegAddress;
 const SX1276_VERSION: u8 = 0x12;
 
 // private radio hardware abstraction layer implementation
+#[derive(Debug)]
 pub struct Sx1276Hal<T>(pub T);
 
 impl<T: hal::Hal> Sx1276Hal<T> {

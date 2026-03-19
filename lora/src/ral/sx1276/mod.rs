@@ -178,6 +178,7 @@ pub struct PaCfgParams {
     pub is_20_dbm_output_on: bool,
 }
 
+#[derive(Debug)]
 pub struct Sx1276Ral<T> {
     hal: hal::Sx1276Hal<T>,
     // Public API handling state

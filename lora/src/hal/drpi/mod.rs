@@ -31,15 +31,18 @@ use super::{Hal, IrqMode, PullMode};
 
 type Result<T> = std::result::Result<T, Error>;
 
+#[derive(Debug)]
 struct InputPin {
     internal: gpio::InputPin,
     irq_mode: IrqMode,
 }
 
+#[derive(Debug)]
 struct OutputPin {
     internal: gpio::OutputPin,
 }
 
+#[derive(Debug)]
 pub struct RpiHal {
     spi: spi::Spi,
     gpio: gpio::Gpio,

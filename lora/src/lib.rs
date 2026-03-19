@@ -17,6 +17,8 @@ mod error;
 mod hal;
 mod ral;
 
+pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
+
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
 //
 // Sources:
@@ -31,8 +33,6 @@ use ral::{LoraModParams, LoraPktParams, ParamsLora, Ral};
 
 use hal::drpi::RpiHal;
 use ral::sx1276::Sx1276Ral;
-
-type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 
 const LORAWAN_SYNC_WORD: u8 = 0x34;
 
