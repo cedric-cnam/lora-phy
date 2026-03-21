@@ -21,7 +21,7 @@ use super::registers::RegAddress;
 
 /* Functions that go here are sx127x_hal_ */
 
-const SX1276_VERSION: u8 = 0x12;
+const SX1276_VERSION_1B: u8 = 0x12;
 
 // private radio hardware abstraction layer implementation
 #[derive(Debug)]
@@ -29,7 +29,7 @@ pub struct Sx1276Hal<T>(pub T);
 
 impl<T: hal::Hal> Sx1276Hal<T> {
     fn version() -> u8 {
-        SX1276_VERSION
+        SX1276_VERSION_1B
     }
 
     pub fn write(&mut self, addr: RegAddress, data: &[u8]) -> Result<(), T::Error> {

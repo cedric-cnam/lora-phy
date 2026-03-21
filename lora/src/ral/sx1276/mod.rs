@@ -42,7 +42,7 @@ pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
 /* Functions that go here are ral_ */
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum PacketType {
+enum PacketType {
     Lora,
     #[default]
     Gfsk,
@@ -67,6 +67,7 @@ pub struct Sx1276Ral<T> {
     // Private API handling state
     op_mode: OpMode,
     is_ook_on: bool,
+    is_rx_continuous: bool,
     invert_iq_is_on: bool,
     // LoRa
     lora_timeout_nb_of_symbols: u16,
@@ -410,6 +411,76 @@ where
         self.write_register(invert_iq2)?;
         Ok(())
     }
+
+    // set_rx
+    fn fix_lora_500_khz_bw_sensitivity(&mut self) -> Result<(), Error<T>> {
+        // ERRATA 2.1 - Sensitivity Optimization with a 500 kHz Bandwidth
+        if self.lora_mod_params.bw == Bandwidth::KHz500 {
+            self.write_register(RegHighBwOptimize1::KHz500Bw)?;
+            if self.rf_freq_in_hz > RF_FREQUENCY_MID_BAND_THRESHOLD {
+                self.write_register(RegHighBwOptimize2::KHz500BwHighFreq)
+            } else {
+                self.write_register(RegHighBwOptimize2::KHz500BwLowFreq)
+            }
+        } else {
+            // Only write RegHighBwOptimize2 when a bandwidth of 500 kHz is being used
+            // For all other bandwidths this parameter is automatically selected by the radio
+            self.write_register(RegHighBwOptimize1::Default)
+        }
+    }
+
+    fn get_lora_bw_in_hz(&mut self, bw: Bandwidth) -> u32 {
+        match bw {
+            Bandwidth::KHz7_8 => 7812,
+            Bandwidth::KHz10_4 => 10417,
+            Bandwidth::KHz15_6 => 15625,
+            Bandwidth::KHz20_8 => 20833,
+            Bandwidth::KHz31_25 => 31250,
+            Bandwidth::KHz41_7 => 41667,
+            Bandwidth::KHz62_5 => 62500,
+            Bandwidth::KHz125 => 125000,
+            Bandwidth::KHz250 => 250000,
+            Bandwidth::KHz500 => 500000,
+        }
+    }
+
+    fn fix_lora_rx_spurious_signal(&mut self) -> Result<(), Error<T>> {
+        let mut rf_freq_in_hz = self.rf_freq_in_hz;
+        let mut is_auto_if_on = false;
+        let mut if_freq = RegIfFreq::default();
+
+        match self.lora_mod_params.bw {
+            Bandwidth::KHz7_8 => {
+                if_freq.0 = 0x48;
+                rf_freq_in_hz += self.get_lora_bw_in_hz(self.lora_mod_params.bw);
+            }
+            Bandwidth::KHz10_4
+            | Bandwidth::KHz15_6
+            | Bandwidth::KHz20_8
+            | Bandwidth::KHz31_25
+            | Bandwidth::KHz41_7 => {
+                if_freq.0 = 0x44;
+                rf_freq_in_hz += self.get_lora_bw_in_hz(self.lora_mod_params.bw);
+            }
+            Bandwidth::KHz62_5 | Bandwidth::KHz125 | Bandwidth::KHz250 => {
+                if_freq.0 = 0x40;
+            }
+            Bandwidth::KHz500 => {
+                is_auto_if_on = true;
+            }
+        }
+
+        let mut reg_value: RegDetectOptimize = self.read_register()?;
+        reg_value.automatic_if_on = is_auto_if_on;
+        self.write_register(reg_value)?;
+
+        if !is_auto_if_on {
+            self.write_register(if_freq)?;
+            self.set_rf_freq(rf_freq_in_hz)?;
+        }
+
+        Ok(())
+    }
 }
 
 // wrap the provided base HAL with chip-specific impl of primitives
@@ -431,6 +502,7 @@ where
             lora_pkt_params: Default::default(),
             op_mode: Default::default(),
             is_ook_on: Default::default(),
+            is_rx_continuous: Default::default(),
             invert_iq_is_on: Default::default(),
             lora_timeout_nb_of_symbols: SymbTimeout::default().into(),
             reg_dio_mapping: Default::default(),
@@ -503,6 +575,69 @@ where
         self.write_register(self.reg_dio_mapping)?;
         self.op_mode = OpMode::Tx;
         self.set_op_mode(OpMode::Tx)
+    }
+
+    fn set_rx(&mut self, rx_type: RxType) -> Result<(), Self::Error> {
+        // sx127x_hal_timer_stop: managed by poll_interrupts
+
+        match self.pkt_type {
+            PacketType::Lora => {
+                self.update_lora_iq_inverted_regs(false)?;
+                self.reg_dio_mapping.dio0_mapping = Dio0::RxDone;
+            }
+            PacketType::Gfsk | PacketType::Ook => unimplemented!(),
+        }
+
+        self.write_register(self.reg_dio_mapping)?;
+
+        if self.pkt_type == PacketType::Lora {
+            self.fix_lora_500_khz_bw_sensitivity()?;
+            self.fix_lora_rx_spurious_signal()?;
+            self.write_register(RegFifoAddrPtr(0))?;
+        }
+
+        self.is_rx_continuous = false;
+        match rx_type {
+            RxType::Single => {
+                // Rx Single
+                match self.pkt_type {
+                    PacketType::Lora => {
+                        // LoRa - Rx Single timeout is set by set_lora_symb_nb_timeout
+                        self.op_mode = OpMode::RxSingle;
+                    }
+                    PacketType::Gfsk | PacketType::Ook => {
+                        // GFSK/OOK - Rx Single timeout not possible in GFSK
+                        return Err(Error::RxSingleTimeoutGfsk);
+                    }
+                }
+            }
+            RxType::Continuous => {
+                // Rx continuous
+                self.is_rx_continuous = true;
+                self.op_mode = OpMode::Rx;
+            }
+            RxType::TimeoutMs(_) => {
+                // Rx operation for given time period
+                match self.pkt_type {
+                    PacketType::Lora => {
+                        if self.lora_timeout_nb_of_symbols == 0 {
+                            // In case timeout number of symbols is 0 we set the radio in continuous reception
+                            self.op_mode = OpMode::Rx;
+                        } else {
+                            // LoRa - Rx Single timeout is set by set_lora_symb_nb_timeout
+                            self.op_mode = OpMode::RxSingle;
+                        }
+                    }
+                    PacketType::Gfsk | PacketType::Ook => {
+                        self.op_mode = OpMode::RxSingle;
+                    }
+                }
+                // Setup and start a timer for the given time period
+                // managed by poll interrupts
+            }
+        }
+
+        self.set_op_mode(self.op_mode)
     }
 
     fn poll_interrupts(

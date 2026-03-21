@@ -1182,6 +1182,24 @@ impl Register<1> for RegModemConfig3 {
     }
 }
 
+// RegIfFreq1 + RegIfFreq2
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegIfFreq(pub u8, pub u8); // 2 bytes
+
+impl Register<2> for RegIfFreq {
+    const ADDRESS: RegAddress = RegAddress::IfFreq1;
+
+    fn encode(self) -> [u8; 2] {
+        [self.0, self.0]
+    }
+
+    fn decode(bytes: &[u8; 2]) -> Self {
+        let [b0, b1] = bytes;
+        RegIfFreq(*b0, *b1)
+    }
+}
+
 // RegDetectOptimize
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -1278,6 +1296,40 @@ impl Register<1> for RegInvertIQ {
     }
 }
 
+// RegHighBwOptimize1
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum RegHighBwOptimize1 {
+    #[default]
+    Default = 0x03,
+    KHz500Bw = 0x02,
+} // 1 bytes
+
+impl RegHighBwOptimize1 {
+    fn from(value: u8) -> Self {
+        match value {
+            0x03 => RegHighBwOptimize1::Default,
+            0x02 => RegHighBwOptimize1::KHz500Bw,
+            v => {
+                eprintln!("RegHighBwOptimize1::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
+        }
+    }
+}
+
+impl Register<1> for RegHighBwOptimize1 {
+    const ADDRESS: RegAddress = RegAddress::HighBwOptimize1;
+
+    fn encode(self) -> [u8; 1] {
+        [(self as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegHighBwOptimize1::from(bytes[0])
+    }
+}
+
 // RegDetectionThreshold
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -1332,6 +1384,42 @@ impl Register<1> for RegSyncWord {
 
     fn decode(bytes: &[u8; 1]) -> Self {
         RegSyncWord(bytes[0])
+    }
+}
+
+// RegHighBwOptimize2
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum RegHighBwOptimize2 {
+    #[default]
+    Default = 0x65,
+    KHz500BwHighFreq = 0x64,
+    KHz500BwLowFreq = 0x7F,
+} // 1 bytes
+
+impl RegHighBwOptimize2 {
+    fn from(value: u8) -> Self {
+        match value {
+            0x65 => RegHighBwOptimize2::Default,
+            0x64 => RegHighBwOptimize2::KHz500BwHighFreq,
+            0x7F => RegHighBwOptimize2::KHz500BwLowFreq,
+            v => {
+                eprintln!("RegHighBwOptimize2::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            }
+        }
+    }
+}
+
+impl Register<1> for RegHighBwOptimize2 {
+    const ADDRESS: RegAddress = RegAddress::HighBwOptimize2;
+
+    fn encode(self) -> [u8; 1] {
+        [(self as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegHighBwOptimize2::from(bytes[0])
     }
 }
 

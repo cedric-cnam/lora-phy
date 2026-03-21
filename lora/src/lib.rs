@@ -17,6 +17,7 @@ mod error;
 mod hal;
 mod ral;
 
+pub use error::Error;
 pub use ral::defs::*;
 
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
@@ -28,7 +29,6 @@ pub use ral::defs::*;
 
 use std::time;
 
-use error::Error;
 use ral::Ral;
 
 use hal::drpi::RpiHal;
@@ -54,12 +54,12 @@ impl LoraModem {
         Ok(LoraModem { ral })
     }
 
-    pub fn send(&mut self, tx_params: Params, data: &[u8]) -> Result<()> {
+    pub fn transmit(&mut self, params: Params, data: &[u8]) -> Result<()> {
         if data.len() > 255 {
             return Err(Error::PayloadLenOver255);
         }
 
-        self.ral.setup_lora(tx_params)?;
+        self.ral.setup_lora(params)?;
         self.ral.set_dio_irq_params(vec![IrqFlag::TxDone])?;
         self.ral.set_pkt_payload(data)?;
         self.ral.set_tx()?;
@@ -70,6 +70,30 @@ impl LoraModem {
         {
             match outcome {
                 ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
+            }
+        } else {
+            Err(Error::NoOutcome)
+        }
+    }
+
+    pub fn receive(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
+        self.ral.setup_lora(params)?;
+        self.ral.set_dio_irq_params(vec![
+            IrqFlag::RxDone,
+            IrqFlag::RxTimeout,
+            IrqFlag::PayloadCrcError,
+        ])?;
+        self.ral.set_rx(rx_type)?;
+        let timeout = match rx_type {
+            RxType::TimeoutMs(t) => Some(time::Duration::from_millis(t.into())),
+            _ => None,
+        };
+        if let Some(outcome) = self.ral.poll_interrupts(false, timeout)? {
+            match outcome {
+                ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
+                ral::IrqOutcome::RxTimeout => Err(Error::RxTimeout),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {

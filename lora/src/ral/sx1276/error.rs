@@ -24,6 +24,7 @@ pub enum Error<T: hal::Hal> {
     Register(registers::Error),
     UnexpectedIrqPin(u8),
     PollIrqTimeout,
+    RxSingleTimeoutGfsk,
 }
 
 impl<T: hal::Hal> fmt::Display for Error<T> {
@@ -33,6 +34,7 @@ impl<T: hal::Hal> fmt::Display for Error<T> {
             Self::Register(ref err) => write!(f, "Register error: {err}"),
             Self::PollIrqTimeout => write!(f, "Expected IRQ from chip but none found"),
             Self::UnexpectedIrqPin(p) => write!(f, "IRQ found on unhandled pin {p}"),
+            Self::RxSingleTimeoutGfsk => write!(f, "Rx Single timeout not possible in GFSK"),
         }
     }
 }

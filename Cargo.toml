@@ -2,7 +2,7 @@
 members = ["lora"]
 
 [package]
-name = "phy_dev"
+name = "lora_phy"
 version = "0.1.0"
 edition = "2024"
 

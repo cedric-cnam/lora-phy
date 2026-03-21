@@ -102,7 +102,7 @@ Registers touched by SWL2001, in order:
                     - lr1_stack_mac_rx_lora_launch_callback_for_rp
                       - ralf_setup_lora: see above
                       - ral_set_dio_irq_params, ral_sx127x_set_dio_irq_params, sx127x_set_irq_mask
-                        - [0x11] RegIrqFlagsMask -> (11111111 & IRQ & ...) 0 selectively enables interrupts, here RX_DONE (10111111) | TIMEOUT (01111111) |   HEADER_VALID (11101111) | CRC_ERROR (11011111)
+                        - [0x11] RegIrqFlagsMask -> (11111111 & IRQ & ...) 0 selectively enables interrupts, here RX_DONE (10111111) | TIMEOUT (01111111) | CRC_ERROR (11011111)
                       - ral_set_rx, ral_sx127x_set_rx, sx127x_set_rx
                         - sx127x_update_lora_iq_inverted_regs: normally invert_iq_is_on is true on RX, false on TX
                           * invert_iq_is_on = false

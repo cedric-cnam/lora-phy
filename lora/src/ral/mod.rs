@@ -62,8 +62,11 @@ pub trait Ral<T: hal::Hal> {
 
     fn setup_lora(&mut self, params: Params) -> Result<(), Self::Error>;
     fn set_dio_irq_params(&mut self, irq: Vec<IrqFlag>) -> Result<(), Self::Error>;
+
     fn set_pkt_payload(&mut self, buffer: &[u8]) -> Result<(), Self::Error>;
     fn set_tx(&mut self) -> Result<(), Self::Error>;
+
+    fn set_rx(&mut self, rx_type: RxType) -> Result<(), Self::Error>;
 
     fn poll_interrupts(
         &mut self,

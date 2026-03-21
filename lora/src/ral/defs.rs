@@ -112,3 +112,10 @@ impl Default for Params {
         }
     }
 }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RxType {
+    Single,
+    Continuous,
+    TimeoutMs(u32),
+}

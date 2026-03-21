@@ -26,6 +26,8 @@ pub enum Error<H: hal::Hal, R: ral::Ral<H>> {
     PayloadLenOver255,
     UnexpectedOutcome(ral::IrqOutcome),
     NoOutcome,
+    RxTimeout,
+    CrcError,
 }
 
 impl<H: hal::Hal, R: ral::Ral<H>> fmt::Display for Error<H, R> {
@@ -38,6 +40,8 @@ impl<H: hal::Hal, R: ral::Ral<H>> fmt::Display for Error<H, R> {
             Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
             Error::UnexpectedOutcome(out) => write!(f, "Unexpected IRQ outcome: {out}"),
             Error::NoOutcome => write!(f, "No IRQ outcome returned"),
+            Error::RxTimeout => write!(f, "Reception timeout, no packet detected"),
+            Error::CrcError => write!(f, "Reception error during cyclic redundancy check"),
         }
     }
 }

@@ -15,18 +15,16 @@
 
 // LoRa modem TX example
 
-use std::{thread, time};
+use std::{env, process, thread, time};
 
-use lora::{self, LoraModem, Result};
+use lora::{self, LoraModem, Result, RxType};
 
 const PAYLOAD: &str = "TEST MESSAGE";
 
 const SLEEP_DURATION: time::Duration = time::Duration::from_secs(1);
 
-fn main() -> Result<()> {
-    let mut lora = LoraModem::init()?;
-
-    let tx_params = lora::Params {
+fn transmit(lora: &mut LoraModem) -> Result<()> {
+    let params = lora::Params {
         mod_params: lora::ModParams {
             sf: lora::SpreadingFactor::SF7,
             ..Default::default()
@@ -43,13 +41,69 @@ fn main() -> Result<()> {
 
     let mut count: u32 = 0;
     loop {
-        print!("Start TX num {count}...");
+        print!("Start TX #{count}...");
         let start = time::Instant::now();
-        lora.send(tx_params, PAYLOAD.as_bytes())?;
+        lora.transmit(params, PAYLOAD.as_bytes())?;
         let duration = start.elapsed();
         println!(" ended in {duration:?}");
         count += 1;
         assert!(SLEEP_DURATION > duration);
         thread::sleep(SLEEP_DURATION - duration);
     }
+}
+
+fn receive(lora: &mut LoraModem) -> Result<()> {
+    let params = lora::Params {
+        mod_params: lora::ModParams {
+            sf: lora::SpreadingFactor::SF7,
+            ..Default::default()
+        },
+        pkt_params: lora::PktParams {
+            pld_len_in_bytes: 255,
+            invert_iq: true,
+            ..Default::default()
+        },
+        rf_freq_in_hz: 868100000,
+        sync_word: lora::LORAWAN_SYNC_WORD,
+        ..Default::default()
+    };
+    let mut count: u32 = 0;
+    loop {
+        print!("Start RX #{count}...");
+        let start = time::Instant::now();
+        let out = lora.receive(params, RxType::Continuous);
+        let duration = start.elapsed();
+        print!(" ended in {duration:?}");
+        count += 1;
+        match out {
+            Ok(v) => println!(", received: \"{}\"", String::from_utf8(v).unwrap()),
+            Err(lora::Error::CrcError) => println!(", CRC error"),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn main() -> Result<()> {
+    let mut rx = false;
+
+    let mut args = env::args();
+    if args.len() > 1 {
+        if args.any(|a| a == "--rx") {
+            rx = true
+        } else {
+            help()
+        }
+    }
+
+    let mut lora = LoraModem::init()?;
+    if rx {
+        receive(&mut lora)
+    } else {
+        transmit(&mut lora)
+    }
+}
+
+fn help() -> ! {
+    println!("Usage: lora_phy [--rx]");
+    process::exit(1)
 }
