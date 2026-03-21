@@ -46,6 +46,7 @@ fn transmit(lora: &mut LoraModem) -> ! {
         sync_word: lora::LORAWAN_SYNC_WORD,
         ..Default::default()
     };
+    println!("{params:#?}");
 
     let mut count: u32 = 0;
     loop {
@@ -81,6 +82,7 @@ fn receive(lora: &mut LoraModem) -> ! {
         symb_nb_timeout: 26,
         ..Default::default()
     };
+    println!("{params:#?}");
 
     let mut count: u32 = 0;
     loop {
