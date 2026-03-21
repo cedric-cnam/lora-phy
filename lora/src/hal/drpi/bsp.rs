@@ -18,6 +18,8 @@ use crate::ral::sx1276;
 use sx1276::RF_FREQUENCY_MID_BAND_THRESHOLD;
 use sx1276::bsp::*;
 
+use super::Hal;
+
 ////////////////////////////////////////////////////
 // Board Support Package for the SX127x-specific RAL
 
@@ -33,8 +35,8 @@ const SX1276_MBED_SHIELD: MbedShield = MbedShield::SX1276MB1MAS;
 pub struct DraginoHat;
 
 impl Bsp for DraginoHat {
-    fn get_tx_cfg<RpiHal>(
-        _: &Sx1276Ral<RpiHal>, // RAL context
+    fn get_tx_cfg<T: Hal>(
+        _: &Sx1276Ral<T>, // RAL context
         system_output_pwr_in_dbm: i8,
         freq_in_hz: u32,
     ) -> TxCfgOutputParams {
@@ -93,9 +95,9 @@ impl Bsp for DraginoHat {
         }
     }
 
-    fn get_ocp_value<RpiHal>(
-        _: &Sx1276Ral<RpiHal>, // context
-        _: &mut OcpTrim,       // ocp_trim_value
+    fn get_ocp_value<T: Hal>(
+        _: &Sx1276Ral<T>, // context
+        _: &mut OcpTrim,  // ocp_trim_value
     ) {
     }
 }

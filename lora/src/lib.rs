@@ -78,6 +78,11 @@ impl LoraModem {
     }
 
     pub fn receive(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
+        let timeout = match rx_type {
+            RxType::TimeoutMs(t) => Some(time::Duration::from_millis(t.into())),
+            _ => None,
+        };
+
         self.ral.setup_lora(params)?;
         self.ral.set_dio_irq_params(vec![
             IrqFlag::RxDone,
@@ -85,10 +90,7 @@ impl LoraModem {
             IrqFlag::PayloadCrcError,
         ])?;
         self.ral.set_rx(rx_type)?;
-        let timeout = match rx_type {
-            RxType::TimeoutMs(t) => Some(time::Duration::from_millis(t.into())),
-            _ => None,
-        };
+
         if let Some(outcome) = self.ral.poll_interrupts(false, timeout)? {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.

@@ -55,8 +55,10 @@ pub struct PaCfgParams {
     pub is_20_dbm_output_on: bool,
 }
 
+type IrqCallback<T> = fn(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>;
+
 #[derive(Debug)]
-pub struct Sx1276Ral<T> {
+pub struct Sx1276Ral<T: Hal> {
     hal: hal::Sx1276Hal<T>,
     // Public API handling state
     pkt_type: PacketType,
@@ -77,6 +79,8 @@ pub struct Sx1276Ral<T> {
     reg_ocp: RegOcp,
     reg_pa_dac: RegPaDac,
     reg_lora_sync_word: RegSyncWord,
+    // poll IRQ timeout callback
+    poll_irq_timeout_callback: IrqCallback<T>,
 }
 
 impl<T> Sx1276Ral<T>
@@ -510,6 +514,7 @@ where
             reg_ocp: Default::default(),
             reg_pa_dac: Default::default(),
             reg_lora_sync_word: Default::default(),
+            poll_irq_timeout_callback: default_poll_irq_timeout_handler,
         }
     }
 
@@ -633,7 +638,8 @@ where
                     }
                 }
                 // Setup and start a timer for the given time period
-                // managed by poll interrupts
+                // set callback executed by poll_interrupts timeout
+                self.poll_irq_timeout_callback = rx_timer_irq_handler;
             }
         }
 
@@ -645,17 +651,37 @@ where
         reset_pending: bool,
         timeout: Option<time::Duration>,
     ) -> Result<Option<IrqOutcome>, Error<T>> {
-        if let Some(pin) = self.hal.poll_interrupts(reset_pending, timeout)? {
+        let out = if let Some(pin) = self.hal.poll_interrupts(reset_pending, timeout)? {
             match pin {
-                x if x == T::DIO_0 => dio_0_irq_lora_handler(self),
-                x if x == T::DIO_1 => dio_1_irq_lora_handler(self),
-                x if x == T::DIO_2 => dio_2_irq_lora_handler(self),
-                v => Err(Error::UnexpectedIrqPin(v)),
+                p if p == T::DIO_0 => dio_0_irq_lora_handler(self),
+                p if p == T::DIO_1 => dio_1_irq_lora_handler(self),
+                p if p == T::DIO_2 => dio_2_irq_lora_handler(self),
+                p => Err(Error::UnexpectedIrqPin(p)),
             }
         } else {
-            Err(Error::PollIrqTimeout)
-        }
+            (self.poll_irq_timeout_callback)(self)
+        };
+        // reset timeout callback
+        self.poll_irq_timeout_callback = default_poll_irq_timeout_handler;
+        out
     }
+}
+
+fn default_poll_irq_timeout_handler<T: Hal>(
+    _: &mut Sx1276Ral<T>,
+) -> Result<Option<IrqOutcome>, Error<T>> {
+    Err(Error::PollIrqTimeout)
+}
+
+fn rx_timer_irq_handler<T>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+where
+    T: Hal,
+    Error<T>: From<T::Error>,
+{
+    if ral.pkt_type == PacketType::Gfsk || ral.pkt_type == PacketType::Ook {
+        unimplemented!()
+    }
+    Ok(Some(IrqOutcome::RxTimeout))
 }
 
 fn dio_0_irq_lora_handler<T>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
