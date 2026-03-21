@@ -19,18 +19,26 @@ use std::{env, process, thread, time};
 
 use lora::{self, LoraModem, Result, RxType};
 
+const SF: lora::SpreadingFactor = lora::SpreadingFactor::SF7;
+
 const PAYLOAD: &str = "TEST MESSAGE";
 
 const SLEEP_DURATION: time::Duration = time::Duration::from_secs(1);
 
-fn transmit(lora: &mut LoraModem) -> Result<()> {
+fn ldro(sf: lora::SpreadingFactor) -> bool {
+    sf == lora::SpreadingFactor::SF11 || sf == lora::SpreadingFactor::SF12
+}
+
+fn transmit(lora: &mut LoraModem) -> ! {
     let params = lora::Params {
         mod_params: lora::ModParams {
-            sf: lora::SpreadingFactor::SF7,
+            sf: SF,
+            low_data_rate_optimize: ldro(SF),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
             pld_len_in_bytes: PAYLOAD.len() as u8,
+            invert_iq: false,
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
@@ -43,19 +51,24 @@ fn transmit(lora: &mut LoraModem) -> Result<()> {
     loop {
         print!("Start TX #{count}...");
         let start = time::Instant::now();
-        lora.transmit(params, PAYLOAD.as_bytes())?;
+        let out = lora.transmit(params, PAYLOAD.as_bytes());
         let duration = start.elapsed();
-        println!(" ended in {duration:?}");
+        print!(" ended in {duration:?}");
         count += 1;
+        match out {
+            Ok(()) => println!(),
+            Err(e) => println!(", Error: {e}"),
+        }
         assert!(SLEEP_DURATION > duration);
         thread::sleep(SLEEP_DURATION - duration);
     }
 }
 
-fn receive(lora: &mut LoraModem) -> Result<()> {
+fn receive(lora: &mut LoraModem) -> ! {
     let params = lora::Params {
         mod_params: lora::ModParams {
-            sf: lora::SpreadingFactor::SF7,
+            sf: SF,
+            low_data_rate_optimize: ldro(SF),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
@@ -65,8 +78,10 @@ fn receive(lora: &mut LoraModem) -> Result<()> {
         },
         rf_freq_in_hz: 868100000,
         sync_word: lora::LORAWAN_SYNC_WORD,
+        symb_nb_timeout: 26,
         ..Default::default()
     };
+
     let mut count: u32 = 0;
     loop {
         print!("Start RX #{count}...");
@@ -78,7 +93,8 @@ fn receive(lora: &mut LoraModem) -> Result<()> {
         match out {
             Ok(v) => println!(", received: \"{}\"", String::from_utf8(v).unwrap()),
             Err(lora::Error::CrcError) => println!(", CRC error"),
-            Err(e) => return Err(e),
+            Err(lora::Error::RxTimeout) => println!(", RX timeout"),
+            Err(e) => println!(", Error: {e}"),
         }
     }
 }
@@ -86,16 +102,15 @@ fn receive(lora: &mut LoraModem) -> Result<()> {
 fn main() -> Result<()> {
     let mut rx = false;
 
-    let mut args = env::args();
-    if args.len() > 1 {
-        if args.any(|a| a == "--rx") {
-            rx = true
-        } else {
-            help()
+    for arg in env::args().skip(1) {
+        match arg.as_str() {
+            "--rx" => rx = true,
+            _ => help(),
         }
     }
 
     let mut lora = LoraModem::init()?;
+
     if rx {
         receive(&mut lora)
     } else {

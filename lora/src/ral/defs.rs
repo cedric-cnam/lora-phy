@@ -108,7 +108,7 @@ impl Default for Params {
             rf_freq_in_hz: 434000000,
             output_pwr_in_dbm: Default::default(),
             sync_word: 0x12,
-            symb_nb_timeout: 0x64,
+            symb_nb_timeout: 0x64, // 100
         }
     }
 }
