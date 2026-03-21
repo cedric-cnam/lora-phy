@@ -74,7 +74,7 @@ fn receive(lora: &mut LoraModem) -> ! {
         },
         pkt_params: lora::PktParams {
             pld_len_in_bytes: 255,
-            invert_iq: true,
+            invert_iq: false,
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
