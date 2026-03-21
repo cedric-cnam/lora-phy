@@ -696,7 +696,7 @@ where
 
             if ral.get_lora_irq_status()?.payload_crc_error {
                 ral.clear_lora_irq_status(&[IrqFlag::PayloadCrcError])?;
-                // sx127x_hal_timer_stop: managed by poll_interrrupts
+                // sx127x_hal_timer_stop: managed by poll_interrupts
                 return Ok(Some(IrqOutcome::PayloadCrcError));
             }
 
@@ -708,12 +708,12 @@ where
             let mut data = vec![0u8; n];
             ral.read_fifo(&mut data)?;
 
-            // sx127x_hal_timer_stop: managed by poll_interrrupts
+            // sx127x_hal_timer_stop: managed by poll_interrupts
             Ok(Some(IrqOutcome::RxDone(data)))
         }
         OpMode::Tx => {
             // TxDone interrupt
-            // sx127x_hal_timer_stop: managed by poll_interrrupts
+            // sx127x_hal_timer_stop: managed by poll_interrupts
             ral.clear_lora_irq_status(&[IrqFlag::TxDone])?;
             Ok(Some(IrqOutcome::TxDone))
         }
@@ -742,7 +742,7 @@ where
     match ral.op_mode {
         OpMode::Rx | OpMode::RxSingle => {
             // Sync time out
-            // sx127x_hal_timer_stop: managed by poll_interrrupts
+            // sx127x_hal_timer_stop: managed by poll_interrupts
             ral.clear_lora_irq_status(&[IrqFlag::RxTimeout])?;
             Ok(Some(IrqOutcome::RxTimeout))
         }
