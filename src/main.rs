@@ -25,10 +25,6 @@ const PAYLOAD: &str = "TEST MESSAGE";
 
 const SLEEP_DURATION: time::Duration = time::Duration::from_secs(3);
 
-fn ldro(sf: lora::SpreadingFactor) -> bool {
-    sf == lora::SpreadingFactor::SF11 || sf == lora::SpreadingFactor::SF12
-}
-
 fn transmit(lora: &mut LoraModem) -> ! {
     println!("TRANSMIT");
     println!("--------");
@@ -36,7 +32,7 @@ fn transmit(lora: &mut LoraModem) -> ! {
     let params = lora::Params {
         mod_params: lora::ModParams {
             sf: SF,
-            low_data_rate_optimize: ldro(SF),
+            low_data_rate_optimize: matches!(SF as u8, 11 | 12),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
@@ -74,7 +70,7 @@ fn receive(lora: &mut LoraModem) -> ! {
     let params = lora::Params {
         mod_params: lora::ModParams {
             sf: SF,
-            low_data_rate_optimize: ldro(SF),
+            low_data_rate_optimize: matches!(SF as u8, 11 | 12),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
