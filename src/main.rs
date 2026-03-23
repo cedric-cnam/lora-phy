@@ -18,17 +18,25 @@
 use lora::{self, opcodes::*, *};
 use std::{thread, time};
 
+use rand::Rng;
+
 // Set spreading factor (SF7 - SF12)
 const SF: SpreadingFactor = SpreadingFactor::SF7;
 
 // Set center frequency
 const FREQ: u32 = 868100000; // in Mhz! (868.1)
 
+// Périodicité d'envoi en secondes
+const TX_PERIOD_SECS: u64 = 41; // respecte le duty cycle pour un paquet de 255 bytes
+
+// Taille max du payload aléatoire (en octets)
+const MAX_PAYLOAD_LEN: usize = 255;
+
 // Default test payload
-const PAYLOAD: &str = "TEST MESSAGE";
+//const PAYLOAD: &str = "TEST MESSAGE";
 
 // List of addresses to emulate device variety
-const ADDR_LST: [u64; 10] = [0x0, 0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9];
+//const ADDR_LST: [u64; 10] = [0x0, 0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8, 0x9];
 
 pub fn main() -> Result<(), lora::Error> {
     let mut lora = Lora::new(Configs {
@@ -68,13 +76,73 @@ pub fn main() -> Result<(), lora::Error> {
     lora.config_power(23)?;
 
     println!(
-        "Send packets at {:#?} on {:.6} Mhz.",
+        "Send packets at {:#?} on {:.6} Mhz every {} s.",
         SF,
-        (FREQ as f64) / 1000000.0
+        (FREQ as f64) / 1000000.0, 
+        TX_PERIOD_SECS
     );
     println!("------------------");
 
+    let mut rng = rand::thread_rng();
+    let mut pkt_count: u32 = 0;
+
     loop {
+
+        // Longueur aléatoire entre 0 et MAX_PAYLOAD_LEN octets
+        //let len: usize = rng.gen_range(0..=MAX_PAYLOAD_LEN);
+
+        let len: usize = MAX_PAYLOAD_LEN;
+
+
+
+        // Payload rempli d'octets aléatoires
+        let payload: Vec<u8> = (0..len).map(|_| rng.gen()).collect();
+
+        /* style non fonctionnel en rust
+
+            let mut payload: Vec<u8> = Vec::new();  // tableau vide
+            for _ in 0..len {                       // répéter len fois
+            payload.push(rng.gen());            // ajouter un octet aléatoire
+            }
+
+
+            équivalent en c
+
+            #include <stdlib.h>
+            #include <stdint.h>
+            #include <time.h>
+
+            // Initialiser le générateur (à faire une seule fois)
+            srand(time(NULL));
+
+            // Longueur aléatoire entre 0 et 5
+            int len = rand() % 6;
+
+            // Allouer le tableau
+            uint8_t payload[len];
+
+            // Remplir avec des octets aléatoires (0–255)
+            for (int i = 0; i < len; i++) {
+            payload[i] = rand() % 256;
+            }
+        
+        */
+
+
+        //compteur de nb de paquet
+         pkt_count += 1;
+        println!(
+            "[pkt #{}] send {} byte(s): {:02X?}",
+            pkt_count, len, payload
+        );
+
+        //transmission du payload
+        lora.transmit(&payload)?;
+
+        // toutes les TX_PERIOD_SECS (5s ici)
+        thread::sleep(time::Duration::from_secs(TX_PERIOD_SECS));
+
+        /*
         let msg = {
             use rand::seq::SliceRandom;
             String::from("{\"addr\":\"")
@@ -87,8 +155,11 @@ pub fn main() -> Result<(), lora::Error> {
                 + "\"}"
         };
 
+
+
         println!("send: {}", &msg);
         lora.transmit(&msg.as_bytes())?;
         thread::sleep(time::Duration::from_secs(5))
+        */
     }
 }
