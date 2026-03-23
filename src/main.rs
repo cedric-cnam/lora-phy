@@ -78,7 +78,7 @@ fn receive(lora: &mut LoraModem) -> ! {
             ..Default::default()
         },
         pkt_params: lora::PktParams {
-            pld_len_in_bytes: 255,
+            pld_len_in_bytes: 128,
             invert_iq: true,
             ..Default::default()
         },
@@ -98,7 +98,10 @@ fn receive(lora: &mut LoraModem) -> ! {
         print!(" ended in {duration:?}");
         count += 1;
         match out {
-            Ok(v) => println!(", received: \"{}\"", String::from_utf8(v).unwrap()),
+            Ok(v) => match String::from_utf8(v.clone()) {
+                Ok(s) => println!(", received utf-8: \"{s}\""),
+                Err(_) => println!(", received: {v:02X?}"),
+            },
             Err(lora::Error::CrcError) => println!(", CRC error"),
             Err(lora::Error::RxTimeout) => println!(", RX timeout"),
             Err(e) => println!(", Error: {e}"),
