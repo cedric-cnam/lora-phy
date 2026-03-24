@@ -125,10 +125,10 @@ where
     }
 
     fn get_pkt_type(&mut self) -> Result<PacketType, Error<T>> {
-        let op_mode: GfskRegOpMode = self.read_register()?;
+        let op_mode: RegOpMode = self.read_register()?;
         if op_mode.long_range_mode {
             self.pkt_type = PacketType::Lora;
-        } else if op_mode.modulation_type == GfskModulationType::Fsk {
+        } else if op_mode.modulation_type == ModulationType::Fsk {
             self.pkt_type = PacketType::Gfsk;
             self.is_ook_on = false;
         } else {
@@ -138,26 +138,19 @@ where
         Ok(self.pkt_type)
     }
 
-    // fn get_op_mode(&mut self) -> Result<OpMode, Error<T>> {
-    //     let op_mode: LoraRegOpMode = self.read_register()?;
-    //     Ok(op_mode.mode)
-    // }
+    fn get_op_mode(&mut self) -> Result<OpMode, Error<T>> {
+        let op_mode: RegOpMode = self.read_register()?;
+        Ok(op_mode.mode)
+    }
 
-    fn set_op_mode(&mut self, mode: OpMode) -> Result<(), Error<T>> {
-        // The original lib overwrites the full RegOpMode with the input, practically setting to 0 everithing apart the Mode field.
-        // I don't think it is intentional, the internal call to get_op_mode may indicate an attempt to partial overwrite
-        match self.get_pkt_type()? {
-            PacketType::Lora => {
-                let mut op_mode: LoraRegOpMode = self.read_register()?;
-                op_mode.mode = mode;
-                self.write_register(op_mode)
-            }
-            PacketType::Gfsk | PacketType::Ook => {
-                let mut op_mode: GfskRegOpMode = self.read_register()?;
-                op_mode.mode = mode;
-                self.write_register(op_mode)
-            }
-        }
+    fn set_op_mode(&mut self, op_mode: OpMode) -> Result<(), Error<T>> {
+        // The original lib overwrites the full RegOpMode with the input,
+        // practically setting to 0 everything apart the Mode field...
+        let _ = self.get_op_mode()?; // logging
+        self.write_register(RegOpMode {
+            mode: op_mode,
+            ..Default::default()
+        })
     }
 
     fn set_ocp_value(&mut self, ocp_trim_value: OcpTrim) -> Result<(), Error<T>> {
@@ -219,6 +212,7 @@ where
 
     // init
     fn init_reg_defaults(&mut self) -> Result<(), Error<T>> {
+        // SX127X_REG_COMMON_LNA
         self.set_pkt_type(PacketType::Gfsk)?;
         self.write_register(RegLna {
             lna_gain: LnaGain::G1,
@@ -226,6 +220,43 @@ where
             reserved: 0x00,
             lna_boost_hf: LnaBoostHf::Boost,
         })?;
+        // SX127X_REG_GFSK_RX_CONFIG
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::FifoAddrPtr, &[0x1E])?;
+        // SX127X_REG_GFSK_RSSI_CONFIG
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::FifoTxBaseAddr, &[0xD2])?;
+        // SX127X_REG_GFSK_AFC_FEI
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::PktRssiValue, &[0x01])?;
+        // SX127X_REG_GFSK_PREAMBLE_DETECT
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::SymbTimeoutLsb, &[0xAA])?;
+        // SX127X_REG_GFSK_OSC
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::HopPeriod, &[0x07])?;
+        // SX127X_REG_GFSK_SYNC_CONFIG
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::GfskSyncConfig, &[0x92])?;
+        // SX127X_REG_GFSK_SYNC_VALUE_1
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::FeiMsb, &[0xC1])?;
+        // SX127X_REG_GFSK_SYNC_VALUE_2
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::FeiMid, &[0x94])?;
+        // SX127X_REG_GFSK_SYNC_VALUE_3
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::FeiLsb, &[0xC1])?;
+        // SX127X_REG_GFSK_PACKET_CONFIG_1
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::IfFreq2, &[0xD8])?;
+        // SX127X_REG_GFSK_FIFO_THRESH
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::GfskFifoThresh, &[0x9F])?;
+        // SX127X_REG_GFSK_IMAGE_CAL
+        self.set_pkt_type(PacketType::Gfsk)?;
+        self.hal.write(RegAddress::InvertIQ2, &[0x02])?;
+        // SX127X_REG_COMMON_DIO_MAPPING_1 SX127X_REG_COMMON_DIO_MAPPING_2
         self.set_pkt_type(PacketType::Gfsk)?;
         self.write_register(RegDioMapping {
             dio0_mapping: Dio0::RxDone,
@@ -246,9 +277,9 @@ where
         self.set_sleep()?;
         match pkt_type {
             PacketType::Gfsk => {
-                let mut op_mode: GfskRegOpMode = self.read_register()?;
+                let mut op_mode: RegOpMode = self.read_register()?;
                 op_mode.long_range_mode = false;
-                op_mode.modulation_type = GfskModulationType::Fsk;
+                op_mode.modulation_type = ModulationType::Fsk;
                 self.write_register(op_mode)?;
 
                 self.reg_dio_mapping = RegDioMapping {
@@ -262,9 +293,9 @@ where
                 };
             }
             PacketType::Ook => {
-                let mut op_mode: GfskRegOpMode = self.read_register()?;
+                let mut op_mode: RegOpMode = self.read_register()?;
                 op_mode.long_range_mode = false;
-                op_mode.modulation_type = GfskModulationType::Ook;
+                op_mode.modulation_type = ModulationType::Ook;
                 self.write_register(op_mode)?;
 
                 self.reg_dio_mapping = RegDioMapping {
@@ -278,7 +309,7 @@ where
                 };
             }
             PacketType::Lora => {
-                let mut op_mode: LoraRegOpMode = self.read_register()?;
+                let mut op_mode: RegOpMode = self.read_register()?;
                 op_mode.long_range_mode = true;
                 self.write_register(op_mode)?;
 
@@ -400,15 +431,15 @@ where
         let invert_iq2 = if self.invert_iq_is_on {
             if is_tx_on {
                 invert_iq.invert_iq_rx = false; // receive Upchirps
-                invert_iq.invert_iq_tx = false; // transmit Upchirps
+                invert_iq.invert_iq_tx = false; // transmit Downchirp
             } else {
-                invert_iq.invert_iq_rx = true; // receive Downchirps
-                invert_iq.invert_iq_tx = true; // transmit Downchirps
+                invert_iq.invert_iq_rx = true; // receive Downchirps -> RX default
+                invert_iq.invert_iq_tx = true; // transmit Upchirps
             }
             RegInvertIQ2(InvertIQ2::Inverted)
         } else {
-            invert_iq.invert_iq_rx = true; // receive Downchirps
-            invert_iq.invert_iq_tx = false; // transmit Upchirps
+            invert_iq.invert_iq_rx = false; // receive Upchirps
+            invert_iq.invert_iq_tx = true; // transmit Upchirps -> TX default
             RegInvertIQ2(InvertIQ2::Normal)
         };
         self.write_register(invert_iq)?;
@@ -420,16 +451,16 @@ where
     fn fix_lora_500_khz_bw_sensitivity(&mut self) -> Result<(), Error<T>> {
         // ERRATA 2.1 - Sensitivity Optimization with a 500 kHz Bandwidth
         if self.lora_mod_params.bw == Bandwidth::KHz500 {
-            self.write_register(RegHighBwOptimize1::KHz500Bw)?;
+            self.write_register(RegHighBwOptimize1(HighBwOptimize1::KHz500Bw))?;
             if self.rf_freq_in_hz > RF_FREQUENCY_MID_BAND_THRESHOLD {
-                self.write_register(RegHighBwOptimize2::KHz500BwHighFreq)
+                self.write_register(RegHighBwOptimize2(HighBwOptimize2::KHz500BwHighFreq))
             } else {
-                self.write_register(RegHighBwOptimize2::KHz500BwLowFreq)
+                self.write_register(RegHighBwOptimize2(HighBwOptimize2::KHz500BwLowFreq))
             }
         } else {
             // Only write RegHighBwOptimize2 when a bandwidth of 500 kHz is being used
             // For all other bandwidths this parameter is automatically selected by the radio
-            self.write_register(RegHighBwOptimize1::Default)
+            self.write_register(RegHighBwOptimize1(HighBwOptimize1::Default))
         }
     }
 
