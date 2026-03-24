@@ -1237,41 +1237,30 @@ impl Register<1> for RegDetectOptimize {
 
 // RegInvertIQ
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegInvertIQ {
-    pub reserved1: u8,      // 7
+    reserved_1: u8,         // 7
     pub invert_iq_rx: bool, // 6
-    pub reserved2: u8,      // 5-1
+    reserved_2: u8,         // 5-1
     pub invert_iq_tx: bool, // 0
-}
-
-impl Default for RegInvertIQ {
-    fn default() -> Self {
-        Self {
-            reserved1: Default::default(),
-            invert_iq_rx: Default::default(),
-            reserved2: 0x13,
-            invert_iq_tx: Default::default(),
-        }
-    }
 }
 
 impl Register<1> for RegInvertIQ {
     const ADDRESS: RegAddress = RegAddress::InvertIQ;
 
     fn encode(self) -> [u8; 1] {
-        [(self.reserved1 as u8) & 0x1 << 7
+        [(self.reserved_1 as u8) & 0x1 << 7
             | (self.invert_iq_rx as u8) << 6
-            | (self.reserved2 as u8) & 0x1F << 1
+            | (self.reserved_2 as u8) & 0x1F << 1
             | (self.invert_iq_tx as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegInvertIQ {
-            reserved1: (b >> 7) & 0x1,
+            reserved_1: (b >> 7) & 0x1,
             invert_iq_rx: (b >> 6) & 0x1 != 0,
-            reserved2: (b >> 1) & 0x1F,
+            reserved_2: (b >> 1) & 0x1F,
             invert_iq_tx: (b >> 0) & 0x1 != 0,
         }
     }
