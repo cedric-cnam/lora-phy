@@ -89,6 +89,7 @@ pub enum RegAddress {
     HopPeriod,              //
     FifoRxByteAddr,         // Address of last byte written in FIFO
     ModemConfig3,           //
+    GfskSyncConfig,         // GFSK, needed for reg initialization
     FeiMsb = 0x28,          //
     FeiMid,                 //
     FeiLsb,                 //
@@ -97,6 +98,7 @@ pub enum RegAddress {
     IfFreq2,                //
     DetectOptimize,         //
     InvertIQ = 0x33,        //
+    GfskFifoThresh = 0x35,  // GFSK, needed for reg initialization
     HighBwOptimize1 = 0x36, //
     DetectionThreshold,     //
     SyncWord = 0x39,        //
@@ -176,24 +178,64 @@ impl OpMode {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum ModulationType {
+    #[default]
+    Fsk,
+    Ook,
+}
+
+impl ModulationType {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => ModulationType::Fsk,
+            1 => ModulationType::Ook,
+            v => {
+                eprintln!("ModulationType::from(u8): unexpected input 0x{v:02X?}");
+                unimplemented!()
+            } // 3 and 4 reserved
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegOpMode {
+    pub long_range_mode: bool,           // 7
+    pub modulation_type: ModulationType, // 6-5
+    // reserved read-only 4
+    pub low_frequency_mode_on: bool, // 3
+    pub mode: OpMode,                // 2-0
+}
+
+impl Register<1> for RegOpMode {
+    const ADDRESS: RegAddress = RegAddress::OpMode;
+
+    fn encode(self) -> [u8; 1] {
+        [(self.long_range_mode as u8) << 7
+            | (self.modulation_type as u8) << 5
+            | (self.long_range_mode as u8) << 3
+            | (self.mode as u8) << 0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        let [b] = bytes;
+        RegOpMode {
+            long_range_mode: (b >> 7) & 0x1 != 0,
+            modulation_type: ModulationType::from((b >> 5) & 0x3),
+            low_frequency_mode_on: (b >> 3) & 0x1 != 0,
+            mode: OpMode::from((b >> 0) & 0x7),
+        }
+    }
+}
+
+// useful for setting access_shared_reg
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct LoraRegOpMode {
     pub long_range_mode: bool,   // 7
     pub access_shared_reg: bool, // 6
     // reserved read-only 5-4
     pub low_frequency_mode_on: bool, // 3
     pub mode: OpMode,                // 2-0
-}
-
-impl Default for LoraRegOpMode {
-    fn default() -> Self {
-        Self {
-            long_range_mode: Default::default(),
-            access_shared_reg: Default::default(),
-            low_frequency_mode_on: true,
-            mode: Default::default(),
-        }
-    }
 }
 
 impl Register<1> for LoraRegOpMode {
@@ -211,67 +253,6 @@ impl Register<1> for LoraRegOpMode {
         LoraRegOpMode {
             long_range_mode: (b >> 7) & 0x1 != 0,
             access_shared_reg: (b >> 6) & 0x1 != 0,
-            low_frequency_mode_on: (b >> 3) & 0x1 != 0,
-            mode: OpMode::from((b >> 0) & 0x7),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum GfskModulationType {
-    #[default]
-    Fsk,
-    Ook,
-}
-
-impl GfskModulationType {
-    fn from(value: u8) -> Self {
-        match value {
-            0 => GfskModulationType::Fsk,
-            1 => GfskModulationType::Ook,
-            v => {
-                eprintln!("GfskModulationType::from(u8): unexpected input 0x{v:02X?}");
-                unimplemented!()
-            } // 3 and 4 reserved
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct GfskRegOpMode {
-    pub long_range_mode: bool,               // 7
-    pub modulation_type: GfskModulationType, // 6-5
-    // reserved read-only 4
-    pub low_frequency_mode_on: bool, // 3
-    pub mode: OpMode,                // 2-0
-}
-
-impl Default for GfskRegOpMode {
-    fn default() -> Self {
-        Self {
-            long_range_mode: Default::default(),
-            modulation_type: Default::default(),
-            low_frequency_mode_on: true,
-            mode: Default::default(),
-        }
-    }
-}
-
-impl Register<1> for GfskRegOpMode {
-    const ADDRESS: RegAddress = RegAddress::OpMode;
-
-    fn encode(self) -> [u8; 1] {
-        [(self.long_range_mode as u8) << 7
-            | (self.modulation_type as u8) << 5
-            | (self.long_range_mode as u8) << 3
-            | (self.mode as u8) << 0]
-    }
-
-    fn decode(bytes: &[u8; 1]) -> Self {
-        let [b] = bytes;
-        GfskRegOpMode {
-            long_range_mode: (b >> 7) & 0x1 != 0,
-            modulation_type: GfskModulationType::from((b >> 5) & 0x3),
             low_frequency_mode_on: (b >> 3) & 0x1 != 0,
             mode: OpMode::from((b >> 0) & 0x7),
         }
@@ -899,7 +880,7 @@ impl Register<1> for RegRxNbBytes {
     const ADDRESS: RegAddress = RegAddress::RxNbBytes;
 
     fn encode(self) -> [u8; 1] {
-        [self.0 as u8]
+        [(self.0 as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
@@ -1299,34 +1280,37 @@ impl Register<1> for RegInvertIQ {
 // RegHighBwOptimize1
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum RegHighBwOptimize1 {
+pub enum HighBwOptimize1 {
     #[default]
     Default = 0x03,
     KHz500Bw = 0x02,
 } // 1 bytes
 
-impl RegHighBwOptimize1 {
+impl HighBwOptimize1 {
     fn from(value: u8) -> Self {
         match value {
-            0x03 => RegHighBwOptimize1::Default,
-            0x02 => RegHighBwOptimize1::KHz500Bw,
+            0x03 => HighBwOptimize1::Default,
+            0x02 => HighBwOptimize1::KHz500Bw,
             v => {
-                eprintln!("RegHighBwOptimize1::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("HighBwOptimize1::from(u8): unexpected input 0x{v:02X?}");
                 unimplemented!()
             }
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegHighBwOptimize1(pub HighBwOptimize1);
+
 impl Register<1> for RegHighBwOptimize1 {
     const ADDRESS: RegAddress = RegAddress::HighBwOptimize1;
 
     fn encode(self) -> [u8; 1] {
-        [(self as u8) << 0]
+        [(self.0 as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        RegHighBwOptimize1::from(bytes[0])
+        RegHighBwOptimize1(HighBwOptimize1::from(bytes[0]))
     }
 }
 
@@ -1393,36 +1377,39 @@ impl Register<1> for RegSyncWord {
 // RegHighBwOptimize2
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum RegHighBwOptimize2 {
+pub enum HighBwOptimize2 {
     #[default]
     Default = 0x65,
     KHz500BwHighFreq = 0x64,
     KHz500BwLowFreq = 0x7F,
 } // 1 bytes
 
-impl RegHighBwOptimize2 {
+impl HighBwOptimize2 {
     fn from(value: u8) -> Self {
         match value {
-            0x65 => RegHighBwOptimize2::Default,
-            0x64 => RegHighBwOptimize2::KHz500BwHighFreq,
-            0x7F => RegHighBwOptimize2::KHz500BwLowFreq,
+            0x65 => HighBwOptimize2::Default,
+            0x64 => HighBwOptimize2::KHz500BwHighFreq,
+            0x7F => HighBwOptimize2::KHz500BwLowFreq,
             v => {
-                eprintln!("RegHighBwOptimize2::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("HighBwOptimize2::from(u8): unexpected input 0x{v:02X?}");
                 unimplemented!()
             }
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegHighBwOptimize2(pub HighBwOptimize2);
+
 impl Register<1> for RegHighBwOptimize2 {
     const ADDRESS: RegAddress = RegAddress::HighBwOptimize2;
 
     fn encode(self) -> [u8; 1] {
-        [(self as u8) << 0]
+        [(self.0 as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        RegHighBwOptimize2::from(bytes[0])
+        RegHighBwOptimize2(HighBwOptimize2::from(bytes[0]))
     }
 }
 
