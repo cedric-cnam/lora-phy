@@ -138,10 +138,10 @@ where
         Ok(self.pkt_type)
     }
 
-    fn get_op_mode(&mut self) -> Result<OpMode, Error<T>> {
-        let op_mode: LoraRegOpMode = self.read_register()?;
-        Ok(op_mode.mode)
-    }
+    // fn get_op_mode(&mut self) -> Result<OpMode, Error<T>> {
+    //     let op_mode: LoraRegOpMode = self.read_register()?;
+    //     Ok(op_mode.mode)
+    // }
 
     fn set_op_mode(&mut self, mode: OpMode) -> Result<(), Error<T>> {
         // The original lib overwrites the full RegOpMode with the input, practically setting to 0 everithing apart the Mode field.
@@ -346,11 +346,11 @@ where
         let reg_detect_threshold = match params.sf {
             SpreadingFactor::SF6 => {
                 reg_detect_optimize.detection_optimize = DetectionOptimize::SF6;
-                RegDetectionThreshold::SF6
+                RegDetectionThreshold(DetectionThreshold::SF6)
             }
             _ => {
                 reg_detect_optimize.detection_optimize = DetectionOptimize::SF7ToSF12;
-                RegDetectionThreshold::SF7ToSF12
+                RegDetectionThreshold(DetectionThreshold::SF7ToSF12)
             }
         };
         self.write_register(reg_detect_optimize)?;
@@ -405,11 +405,11 @@ where
                 invert_iq.invert_iq_rx = true; // receive Downchirps
                 invert_iq.invert_iq_tx = true; // transmit Downchirps
             }
-            RegInvertIQ2::Inverted
+            RegInvertIQ2(InvertIQ2::Inverted)
         } else {
             invert_iq.invert_iq_rx = true; // receive Downchirps
             invert_iq.invert_iq_tx = false; // transmit Upchirps
-            RegInvertIQ2::Normal
+            RegInvertIQ2(InvertIQ2::Normal)
         };
         self.write_register(invert_iq)?;
         self.write_register(invert_iq2)?;

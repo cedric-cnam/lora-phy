@@ -115,7 +115,7 @@ pub enum RegAddress {
     Pll = 0x70,             //
 }
 
-pub trait Register<const L: usize>: Sized + Default {
+pub trait Register<const L: usize>: Sized + Default + fmt::Debug {
     const ADDRESS: RegAddress;
     fn encode(self) -> [u8; L];
     fn decode(bytes: &[u8; L]) -> Self;
@@ -1333,34 +1333,37 @@ impl Register<1> for RegHighBwOptimize1 {
 // RegDetectionThreshold
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum RegDetectionThreshold {
+pub enum DetectionThreshold {
     #[default]
     SF7ToSF12 = 0x0A,
     SF6 = 0x0C,
 } // 1 bytes
 
-impl RegDetectionThreshold {
+impl DetectionThreshold {
     fn from(value: u8) -> Self {
         match value {
-            0x0A => RegDetectionThreshold::SF7ToSF12,
-            0x0C => RegDetectionThreshold::SF6,
+            0x0A => DetectionThreshold::SF7ToSF12,
+            0x0C => DetectionThreshold::SF6,
             v => {
-                eprintln!("RegDetectionThreshold::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("DetectionThreshold::from(u8): unexpected input 0x{v:02X?}");
                 unimplemented!()
             }
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegDetectionThreshold(pub DetectionThreshold);
+
 impl Register<1> for RegDetectionThreshold {
     const ADDRESS: RegAddress = RegAddress::DetectionThreshold;
 
     fn encode(self) -> [u8; 1] {
-        [(self as u8) << 0]
+        [(self.0 as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        RegDetectionThreshold::from(bytes[0])
+        RegDetectionThreshold(DetectionThreshold::from(bytes[0]))
     }
 }
 
@@ -1426,34 +1429,37 @@ impl Register<1> for RegHighBwOptimize2 {
 // RegInvertIQ2
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum RegInvertIQ2 {
+pub enum InvertIQ2 {
     #[default]
     Normal = 0x1D,
     Inverted = 0x19,
 }
 
-impl RegInvertIQ2 {
+impl InvertIQ2 {
     fn from(value: u8) -> Self {
         match value {
-            0x1D => RegInvertIQ2::Normal,
-            0x19 => RegInvertIQ2::Inverted,
+            0x1D => InvertIQ2::Normal,
+            0x19 => InvertIQ2::Inverted,
             v => {
-                eprintln!("RegInvertIQ2::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("InvertIQ2::from(u8): unexpected input 0x{v:02X?}");
                 unimplemented!()
             }
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegInvertIQ2(pub InvertIQ2);
+
 impl Register<1> for RegInvertIQ2 {
     const ADDRESS: RegAddress = RegAddress::InvertIQ2;
 
     fn encode(self) -> [u8; 1] {
-        [(self as u8) << 0]
+        [(self.0 as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
-        RegInvertIQ2::from(bytes[0])
+        RegInvertIQ2(InvertIQ2::from(bytes[0]))
     }
 }
 
