@@ -64,7 +64,7 @@ impl LoraModem {
         self.ral.set_pkt_payload(data)?;
         self.ral.set_tx()?;
 
-        if let Some(outcome) = self
+        let out = if let Some(outcome) = self
             .ral
             .poll_interrupts(false, Some(time::Duration::from_secs(2)))?
         {
@@ -74,7 +74,10 @@ impl LoraModem {
             }
         } else {
             Err(Error::NoOutcome)
-        }
+        };
+
+        self.ral.set_sleep()?;
+        out
     }
 
     pub fn receive(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
@@ -91,7 +94,7 @@ impl LoraModem {
         ])?;
         self.ral.set_rx(rx_type)?;
 
-        if let Some(outcome) = self.ral.poll_interrupts(false, timeout)? {
+        let out = if let Some(outcome) = self.ral.poll_interrupts(false, timeout)? {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
                 ral::IrqOutcome::RxTimeout => Err(Error::RxTimeout),
@@ -100,6 +103,9 @@ impl LoraModem {
             }
         } else {
             Err(Error::NoOutcome)
-        }
+        };
+
+        self.ral.set_sleep()?;
+        out
     }
 }
