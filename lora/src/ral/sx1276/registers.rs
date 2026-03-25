@@ -121,9 +121,9 @@ pub enum RegAddress {
     Pll = 0x70,             //
 }
 
-pub trait Register<const L: usize>: Sized + Default + fmt::Debug {
+pub trait Register<const L: usize>: Sized + Default + fmt::Debug + Clone {
     const ADDRESS: RegAddress;
-    fn encode(self) -> [u8; L];
+    fn encode(&self) -> [u8; L];
     fn decode(bytes: &[u8; L]) -> Self;
 }
 
@@ -214,10 +214,10 @@ pub struct RegOpMode {
 impl Register<1> for RegOpMode {
     const ADDRESS: RegAddress = RegAddress::OpMode;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.long_range_mode as u8) << 7
             | (self.modulation_type as u8) << 5
-            | (self.long_range_mode as u8) << 3
+            | (self.low_frequency_mode_on as u8) << 3
             | (self.mode as u8) << 0]
     }
 
@@ -245,7 +245,7 @@ pub struct LoraRegOpMode {
 impl Register<1> for LoraRegOpMode {
     const ADDRESS: RegAddress = RegAddress::OpMode;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.long_range_mode as u8) << 7
             | (self.access_shared_reg as u8) << 6
             | (self.long_range_mode as u8) << 3
@@ -294,7 +294,7 @@ impl Default for RegFrf {
 impl Register<3> for RegFrf {
     const ADDRESS: RegAddress = RegAddress::FrMsb;
 
-    fn encode(self) -> [u8; 3] {
+    fn encode(&self) -> [u8; 3] {
         // first divide and shift the most significant part of the frequency (everything > 15625 Hz) than
         // shift the reminder before dividing by 15625 and approximate to closest int to minimize precision loss
         let frf = (self.freq_in_hz / SX127X_PLL_STEP_SCALED << SX127X_PLL_STEP_SHIFT_AMOUNT)
@@ -478,7 +478,7 @@ pub struct RegPaConfig {
 impl Register<2> for RegPaConfig {
     const ADDRESS: RegAddress = RegAddress::PaConfig;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [
             (self.pa_select as u8) << 7
                 | (self.max_power as u8) << 4
@@ -591,7 +591,7 @@ impl Default for RegOcp {
 impl Register<1> for RegOcp {
     const ADDRESS: RegAddress = RegAddress::Ocp;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.ocp_on as u8) << 5 | (self.ocp_trim as u8) << 0]
     }
 
@@ -683,7 +683,7 @@ pub struct RegLna {
 impl Register<1> for RegLna {
     const ADDRESS: RegAddress = RegAddress::Lna;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.lna_gain as u8) << 5
             | (self.lna_boost_lf as u8) << 3
             | (self.reserved & 0x1) << 2
@@ -709,7 +709,7 @@ pub struct RegFifoAddrPtr(pub u8); // 1 bytes
 impl Register<1> for RegFifoAddrPtr {
     const ADDRESS: RegAddress = RegAddress::FifoAddrPtr;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -732,7 +732,7 @@ impl Default for RegFifoTxBaseAddr {
 impl Register<1> for RegFifoTxBaseAddr {
     const ADDRESS: RegAddress = RegAddress::FifoTxBaseAddr;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -749,7 +749,7 @@ pub struct RegFifoRxBaseAddr(pub u8); // 1 bytes
 impl Register<1> for RegFifoRxBaseAddr {
     const ADDRESS: RegAddress = RegAddress::FifoRxBaseAddr;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -766,7 +766,7 @@ pub struct RegFifoRxCurrentAddr(pub u8); // 1 bytes
 impl Register<1> for RegFifoRxCurrentAddr {
     const ADDRESS: RegAddress = RegAddress::FifoRxCurrentAddr;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -799,10 +799,10 @@ pub struct RegIrqFlagsMask(pub Vec<IrqFlag>);
 impl Register<1> for RegIrqFlagsMask {
     const ADDRESS: RegAddress = RegAddress::IrqFlagsMask;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         let mut r: u8 = 0xFF;
-        for f in self.0 {
-            r &= !(0x1 << (f as u8));
+        for f in &self.0 {
+            r &= !(0x1 << (*f as u8));
         }
         [r]
     }
@@ -835,7 +835,7 @@ pub struct RegIrqFlags {
 impl Register<1> for RegIrqFlags {
     const ADDRESS: RegAddress = RegAddress::IrqFlags;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.rx_timeout as u8) << 7
             | (self.rx_done as u8) << 6
             | (self.payload_crc_error as u8) << 5
@@ -863,7 +863,7 @@ impl Register<1> for RegIrqFlags {
 
 impl From<RegIrqFlags> for Vec<IrqFlag> {
     fn from(value: RegIrqFlags) -> Self {
-        let [b] = RegIrqFlags::encode(value);
+        let [b] = RegIrqFlags::encode(&value);
         RegIrqFlagsMask::decode(&[!b]).0
     }
 }
@@ -883,7 +883,7 @@ pub struct RegRxNbBytes(pub usize); // 1 bytes
 impl Register<1> for RegRxNbBytes {
     const ADDRESS: RegAddress = RegAddress::RxNbBytes;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -983,7 +983,7 @@ pub struct RegModemConfig {
 impl Register<2> for RegModemConfig {
     const ADDRESS: RegAddress = RegAddress::ModemConfig1;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [
             (self.bw as u8) << 4
                 | (self.coding_rate as u8) << 1
@@ -1059,7 +1059,7 @@ pub struct RegSymbTimeout {
 impl Register<2> for RegSymbTimeout {
     const ADDRESS: RegAddress = RegAddress::ModemConfig2;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [
             (self.sf as u8) << 4
                 | (self.tx_continuous_mode as u8) << 3
@@ -1094,7 +1094,7 @@ impl Default for RegPreambleLength {
 impl Register<2> for RegPreambleLength {
     const ADDRESS: RegAddress = RegAddress::PreambleMsb;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [(self.0 >> 8) as u8, (self.0 >> 0) as u8]
     }
 
@@ -1111,7 +1111,7 @@ pub struct RegPayloadLength(pub u8);
 impl Register<1> for RegPayloadLength {
     const ADDRESS: RegAddress = RegAddress::PayloadLength;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -1140,7 +1140,7 @@ pub struct RegMaxPayloadLength(pub u8);
 impl Register<1> for RegMaxPayloadLength {
     const ADDRESS: RegAddress = RegAddress::MaxPayloadLength;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [self.0]
     }
 
@@ -1174,7 +1174,7 @@ pub struct RegModemConfig3 {
 impl Register<1> for RegModemConfig3 {
     const ADDRESS: RegAddress = RegAddress::ModemConfig3;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.low_data_rate_optimize as u8) << 3
             | (self.agc_auto_on as u8) << 2
             | (self.reserved as u8) << 0]
@@ -1198,7 +1198,7 @@ pub struct RegIfFreq(pub u8, pub u8); // 2 bytes
 impl Register<2> for RegIfFreq {
     const ADDRESS: RegAddress = RegAddress::IfFreq1;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [self.0, self.0]
     }
 
@@ -1249,7 +1249,7 @@ impl Default for RegDetectOptimize {
 impl Register<1> for RegDetectOptimize {
     const ADDRESS: RegAddress = RegAddress::DetectOptimize;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.automatic_if_on as u8) << 7 | (self.detection_optimize as u8) << 0]
     }
 
@@ -1275,7 +1275,7 @@ pub struct RegInvertIQ {
 impl Register<1> for RegInvertIQ {
     const ADDRESS: RegAddress = RegAddress::InvertIQ;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.reserved_1 as u8) & 0x1 << 7
             | (self.invert_iq_rx as u8) << 6
             | (self.reserved_2 as u8) & 0x1F << 1
@@ -1321,7 +1321,7 @@ pub struct RegHighBwOptimize1(pub HighBwOptimize1);
 impl Register<1> for RegHighBwOptimize1 {
     const ADDRESS: RegAddress = RegAddress::HighBwOptimize1;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -1358,7 +1358,7 @@ pub struct RegDetectionThreshold(pub DetectionThreshold);
 impl Register<1> for RegDetectionThreshold {
     const ADDRESS: RegAddress = RegAddress::DetectionThreshold;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -1381,7 +1381,7 @@ impl Default for RegSyncWord {
 impl Register<1> for RegSyncWord {
     const ADDRESS: RegAddress = RegAddress::SyncWord;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -1420,7 +1420,7 @@ pub struct RegHighBwOptimize2(pub HighBwOptimize2);
 impl Register<1> for RegHighBwOptimize2 {
     const ADDRESS: RegAddress = RegAddress::HighBwOptimize2;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -1457,7 +1457,7 @@ pub struct RegInvertIQ2(pub InvertIQ2);
 impl Register<1> for RegInvertIQ2 {
     const ADDRESS: RegAddress = RegAddress::InvertIQ2;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [(self.0 as u8) << 0]
     }
 
@@ -1618,7 +1618,7 @@ pub struct RegDioMapping {
 impl Register<2> for RegDioMapping {
     const ADDRESS: RegAddress = RegAddress::DioMapping;
 
-    fn encode(self) -> [u8; 2] {
+    fn encode(&self) -> [u8; 2] {
         [
             (self.dio0_mapping as u8) << 6
                 | (self.dio1_mapping as u8) << 4
@@ -1686,7 +1686,7 @@ pub struct RegPaDac {
 impl Register<1> for RegPaDac {
     const ADDRESS: RegAddress = RegAddress::PaDac;
 
-    fn encode(self) -> [u8; 1] {
+    fn encode(&self) -> [u8; 1] {
         [0x10 // reserved retain default value
             | (self.pa_dac as u8) << 0]
     }
