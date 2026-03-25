@@ -83,7 +83,7 @@ impl Default for PktParams {
         Self {
             preamble_len_in_symb: 8,
             implicit_header: Default::default(),
-            pld_len_in_bytes: 1,
+            pld_len_in_bytes: 255,
             crc_on: Default::default(),
             invert_iq: Default::default(),
         }
@@ -108,7 +108,7 @@ impl Default for Params {
             rf_freq_in_hz: 434000000,
             output_pwr_in_dbm: Default::default(),
             sync_word: 0x12,
-            symb_nb_timeout: 0x64, // 100
+            symb_nb_timeout: 0,
         }
     }
 }
