@@ -23,7 +23,7 @@ const PAYLOAD: &str = "TEST MESSAGE";
 const SLEEP_DURATION: time::Duration = time::Duration::from_secs(3);
 const SF: lora::SpreadingFactor = lora::SpreadingFactor::SF7;
 
-fn transmit(lora: &mut LoraModem) -> ! {
+fn transmit(lora: &mut LoraModem, args: Args) -> () {
     println!("TRANSMIT");
     println!("--------");
 
@@ -37,6 +37,7 @@ fn transmit(lora: &mut LoraModem) -> ! {
         },
         pkt_params: lora::PktParams {
             pld_len_in_bytes: PAYLOAD.len() as u8,
+            invert_iq: args.invert_iq, // TX uplink
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
@@ -48,11 +49,11 @@ fn transmit(lora: &mut LoraModem) -> ! {
 
     let mut count: u32 = 0;
     loop {
-        print!("Start TX attempt #{count}...");
+        println!("Start TX attempt #{count}...");
         let start = time::Instant::now();
         let out = lora.transmit(params, PAYLOAD.as_bytes());
         let duration = start.elapsed();
-        print!(" ended in {duration:?}");
+        print!("TX ended in {duration:?}");
         count += 1;
 
         match out {
@@ -62,10 +63,13 @@ fn transmit(lora: &mut LoraModem) -> ! {
         if SLEEP_DURATION > duration {
             thread::sleep(SLEEP_DURATION - duration);
         }
+        if args.test {
+            break;
+        }
     }
 }
 
-fn receive(lora: &mut LoraModem) -> ! {
+fn receive(lora: &mut LoraModem, args: Args) -> () {
     println!("RECEIVE");
     println!("-------");
 
@@ -76,7 +80,7 @@ fn receive(lora: &mut LoraModem) -> ! {
             ..Default::default()
         },
         pkt_params: lora::PktParams {
-            invert_iq: true, // needed to receive upchirps, defaults to downchirps
+            invert_iq: !args.invert_iq, // RX downlink
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
@@ -88,11 +92,16 @@ fn receive(lora: &mut LoraModem) -> ! {
 
     let mut count: u32 = 0;
     loop {
-        print!("Start RX attempt #{count}...");
+        let rx_type = if args.test {
+            RxType::Single
+        } else {
+            RxType::Continuous
+        };
+        println!("Start RX attempt #{count}...");
         let start = time::Instant::now();
-        let out = lora.receive(params, RxType::Continuous);
+        let out = lora.receive(params, rx_type);
         let duration = start.elapsed();
-        print!(" ended in {duration:?}");
+        print!("Ended RX in {duration:?}");
         count += 1;
 
         match out {
@@ -104,29 +113,45 @@ fn receive(lora: &mut LoraModem) -> ! {
             Err(lora::Error::RxTimeout) => println!(", RX timeout"),
             Err(e) => println!(", Error: {e}"),
         }
+        if args.test {
+            break;
+        }
     }
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+struct Args {
+    pub rx: bool,
+    pub invert_iq: bool,
+    pub test: bool,
+}
+
 fn main() -> Result<()> {
-    let mut rx = false;
+    let mut args = Args::default();
 
     for arg in env::args().skip(1) {
         match arg.as_str() {
-            "--rx" => rx = true,
+            "--rx" => args.rx = true,
+            "--invert" => args.invert_iq = true,
+            "--test" => args.test = true,
             _ => help(),
         }
     }
 
     let mut lora = LoraModem::init()?;
 
-    if rx {
-        receive(&mut lora)
+    if args.test {
+        transmit(&mut lora, args);
+        receive(&mut lora, args);
+    } else if args.rx {
+        receive(&mut lora, args);
     } else {
-        transmit(&mut lora)
+        transmit(&mut lora, args);
     }
+    Ok(())
 }
 
 fn help() -> ! {
-    println!("Usage: lora_phy [--rx]");
+    println!("Usage: lora_phy [--rx] [--invert] [--test]");
     process::exit(1)
 }
