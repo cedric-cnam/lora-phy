@@ -1230,33 +1230,27 @@ impl DetectionOptimize {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegDetectOptimize {
-    pub automatic_if_on: bool, //                 7
-    // reserved read-only                         6-3
+    pub automatic_if_on: bool,                 // 7
+    reserved: u8,                              // 6-3 read-only
     pub detection_optimize: DetectionOptimize, // 2-0
-}
-
-impl Default for RegDetectOptimize {
-    fn default() -> Self {
-        Self {
-            automatic_if_on: true,
-            detection_optimize: Default::default(),
-        }
-    }
 }
 
 impl Register<1> for RegDetectOptimize {
     const ADDRESS: RegAddress = RegAddress::DetectOptimize;
 
     fn encode(&self) -> [u8; 1] {
-        [(self.automatic_if_on as u8) << 7 | (self.detection_optimize as u8) << 0]
+        [(self.automatic_if_on as u8) << 7
+            | (self.reserved as u8) << 3
+            | (self.detection_optimize as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegDetectOptimize {
             automatic_if_on: (b >> 7) & 0x1 != 0,
+            reserved: (b >> 3) & 0xF,
             detection_optimize: DetectionOptimize::from((b >> 0) & 0x7),
         }
     }
