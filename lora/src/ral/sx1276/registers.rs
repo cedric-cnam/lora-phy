@@ -23,6 +23,7 @@ pub enum Error {
     OutputPower(i8),
     SymbTimeout(u16),
     PayloadLength(usize),
+    MaxPayloadLength(usize),
     // unexpected hw register value
 }
 
@@ -37,6 +38,9 @@ impl fmt::Display for Error {
             }
             Error::PayloadLength(v) => {
                 write!(f, "Payload length too big (max: 255): {v})")
+            }
+            Error::MaxPayloadLength(v) => {
+                write!(f, "Max payload length too big (max: 255): {v})")
             }
         }
     }
@@ -108,7 +112,7 @@ pub enum RegAddress {
     DioMapping2,            // merged with DioMapping1
     Version = 0x42,         //
     Tcxo = 0x4B,            //
-    PaDac,                  //
+    PaDac = 0x4D,           //
     FormerTemp = 0x5B,      // Stored temperature during the former IQ Calibration
     AgcRef = 0x61,          //
     AgcThresh1,             //
@@ -1101,14 +1105,8 @@ impl Register<2> for RegPreambleLength {
 
 // RegPayloadLength
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegPayloadLength(pub u8);
-
-impl Default for RegPayloadLength {
-    fn default() -> Self {
-        Self(0x1)
-    }
-}
 
 impl Register<1> for RegPayloadLength {
     const ADDRESS: RegAddress = RegAddress::PayloadLength;
@@ -1130,6 +1128,35 @@ impl TryFrom<usize> for RegPayloadLength {
             Err(Error::PayloadLength(value))
         } else {
             Ok(RegPayloadLength(value as u8))
+        }
+    }
+}
+
+// RegMaxPayloadLength
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct RegMaxPayloadLength(pub u8);
+
+impl Register<1> for RegMaxPayloadLength {
+    const ADDRESS: RegAddress = RegAddress::MaxPayloadLength;
+
+    fn encode(self) -> [u8; 1] {
+        [self.0]
+    }
+
+    fn decode(bytes: &[u8; 1]) -> Self {
+        RegMaxPayloadLength(bytes[0])
+    }
+}
+
+impl TryFrom<usize> for RegMaxPayloadLength {
+    type Error = Error;
+
+    fn try_from(value: usize) -> Result<Self> {
+        if value > 255 {
+            Err(Error::MaxPayloadLength(value))
+        } else {
+            Ok(RegMaxPayloadLength(value as u8))
         }
     }
 }

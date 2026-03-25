@@ -402,6 +402,7 @@ where
 
         self.write_register(RegPreambleLength(params.preamble_len_in_symb))?;
         self.write_register(RegPayloadLength(params.pld_len_in_bytes))?;
+        self.write_register(RegMaxPayloadLength(params.pld_len_in_bytes))?;
 
         self.invert_iq_is_on = params.invert_iq;
         self.lora_pkt_params = params;
