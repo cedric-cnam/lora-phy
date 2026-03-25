@@ -67,7 +67,7 @@ impl Bsp for DraginoHat {
         let chip_output_pwr_in_dbm = {
             let power = system_output_pwr_in_dbm + 0; // power offset?
 
-            let (max, min) = match pa_cfg.pa_select {
+            let (min, max) = match pa_cfg.pa_select {
                 PaSelect::PaBoost => {
                     if pa_cfg.is_20_dbm_output_on {
                         (5, 20)
