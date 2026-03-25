@@ -19,6 +19,7 @@ mod ral;
 
 pub use error::Error;
 pub use ral::defs::*;
+pub use ral::sx1276::LOG_REGISTERS;
 
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
 //

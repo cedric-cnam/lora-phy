@@ -23,6 +23,7 @@ pub mod bsp;
 // SX1276 RAL implementation
 
 use std::result::Result;
+use std::sync::OnceLock;
 use std::time;
 
 use crate::hal::Hal;
@@ -35,6 +36,8 @@ use defs::*;
 use registers::*;
 
 pub use error::Error;
+
+pub static LOG_REGISTERS: OnceLock<bool> = OnceLock::new();
 
 /// Threshold between low and high RF bands (i.e.: 433 MHz and 868/915 MHz)
 pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
@@ -91,10 +94,17 @@ where
     fn read_register<R: Register<L>, const L: usize>(&mut self) -> Result<R, Error<T>> {
         let mut buffer = [0u8; L];
         self.hal.read(R::ADDRESS, &mut buffer)?;
-        Ok(R::decode(&buffer))
+        let reg = R::decode(&buffer);
+        if LOG_REGISTERS.get().is_some_and(|&x| x) {
+            println!("read:  {:#04x} {:?}", R::ADDRESS as u8, reg);
+        }
+        Ok(reg)
     }
 
     fn write_register<R: Register<L>, const L: usize>(&mut self, reg: R) -> Result<(), Error<T>> {
+        if LOG_REGISTERS.get().is_some_and(|&x| x) {
+            println!("write: {:#04x} {:?}", R::ADDRESS as u8, reg);
+        }
         let buffer = reg.encode();
         Ok(self.hal.write(R::ADDRESS, &buffer)?)
     }

@@ -124,6 +124,7 @@ struct Args {
     pub rx: bool,
     pub invert_iq: bool,
     pub test: bool,
+    pub log: bool,
 }
 
 fn main() -> Result<()> {
@@ -134,9 +135,12 @@ fn main() -> Result<()> {
             "--rx" => args.rx = true,
             "--invert" => args.invert_iq = true,
             "--test" => args.test = true,
+            "--log" => args.log = true,
             _ => help(),
         }
     }
+
+    lora::LOG_REGISTERS.set(args.log).unwrap();
 
     let mut lora = LoraModem::init()?;
 
@@ -152,6 +156,6 @@ fn main() -> Result<()> {
 }
 
 fn help() -> ! {
-    println!("Usage: lora_phy [--rx] [--invert] [--test]");
+    println!("Usage: lora_phy [--rx] [--invert] [--test] [--log]");
     process::exit(1)
 }
