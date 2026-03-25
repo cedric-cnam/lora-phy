@@ -399,6 +399,7 @@ where
         self.set_standby()?;
 
         self.write_register(RegFifoTxBaseAddr(0))?;
+        self.write_register(RegFifoRxBaseAddr(0))?;
 
         let mut reg_config_1_2: RegModemConfig = self.read_register()?;
         reg_config_1_2.implicit_header_mode_on = params.implicit_header;
@@ -545,7 +546,7 @@ where
             is_ook_on: Default::default(),
             is_rx_continuous: Default::default(),
             invert_iq_is_on: Default::default(),
-            lora_timeout_nb_of_symbols: SymbTimeout::default().into(),
+            lora_timeout_nb_of_symbols: Default::default(),
             reg_dio_mapping: Default::default(),
             reg_pa_config: Default::default(),
             reg_ocp: Default::default(),

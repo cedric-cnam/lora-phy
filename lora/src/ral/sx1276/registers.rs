@@ -483,7 +483,7 @@ impl Register<2> for RegPaConfig {
             (self.pa_select as u8) << 7
                 | (self.max_power as u8) << 4
                 | (self.output_power as u8) << 0,
-            (self.reserved & 0x1) << 4 | (self.pa_ramp_time as u8) << 0,
+            ((self.reserved & 0x1) as u8) << 4 | (self.pa_ramp_time as u8) << 0,
         ]
     }
 
@@ -686,7 +686,7 @@ impl Register<1> for RegLna {
     fn encode(&self) -> [u8; 1] {
         [(self.lna_gain as u8) << 5
             | (self.lna_boost_lf as u8) << 3
-            | (self.reserved & 0x1) << 2
+            | ((self.reserved & 0x1) as u8) << 2
             | (self.lna_boost_hf as u8) << 0]
     }
 
@@ -1011,14 +1011,8 @@ impl Register<2> for RegModemConfig {
 
 // RegModemConfig2 + RegSymbTimeoutLsb
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct SymbTimeout(SymbTimeoutMsb, u8);
-
-impl Default for SymbTimeout {
-    fn default() -> Self {
-        Self(Default::default(), 0x64)
-    }
-}
 
 impl SymbTimeout {
     fn from(value: [u8; 2]) -> Self {
@@ -1177,7 +1171,7 @@ impl Register<1> for RegModemConfig3 {
     fn encode(&self) -> [u8; 1] {
         [(self.low_data_rate_optimize as u8) << 3
             | (self.agc_auto_on as u8) << 2
-            | (self.reserved as u8) << 0]
+            | (self.reserved as u8) << 0] // add mask if made pub!
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
@@ -1199,7 +1193,7 @@ impl Register<2> for RegIfFreq {
     const ADDRESS: RegAddress = RegAddress::IfFreq1;
 
     fn encode(&self) -> [u8; 2] {
-        [self.0, self.0]
+        [self.0, self.1]
     }
 
     fn decode(bytes: &[u8; 2]) -> Self {
@@ -1242,7 +1236,7 @@ impl Register<1> for RegDetectOptimize {
 
     fn encode(&self) -> [u8; 1] {
         [(self.automatic_if_on as u8) << 7
-            | (self.reserved as u8) << 3
+            | (self.reserved as u8) << 3 // add mask if made pub!
             | (self.detection_optimize as u8) << 0]
     }
 
@@ -1270,9 +1264,9 @@ impl Register<1> for RegInvertIQ {
     const ADDRESS: RegAddress = RegAddress::InvertIQ;
 
     fn encode(&self) -> [u8; 1] {
-        [(self.reserved_1 as u8) & 0x1 << 7
+        [(self.reserved_1 as u8) << 7 // add mask if made pub!
             | (self.invert_iq_rx as u8) << 6
-            | (self.reserved_2 as u8) & 0x1F << 1
+            | (self.reserved_2 as u8) << 1 // add mask if made pub!
             | (self.invert_iq_tx as u8) << 0]
     }
 
@@ -1673,22 +1667,23 @@ impl From<bool> for PaDac {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegPaDac {
-    // reserved retain default 7-3
-    pub pa_dac: PaDac, //      2-0
+    reserved: u8,      // 7-3 reserved retain default
+    pub pa_dac: PaDac, // 2-0
 }
 
 impl Register<1> for RegPaDac {
     const ADDRESS: RegAddress = RegAddress::PaDac;
 
     fn encode(&self) -> [u8; 1] {
-        [0x10 // reserved retain default value
-            | (self.pa_dac as u8) << 0]
+        //
+        [(self.reserved as u8) << 3 // add mask if made pub!
+        | (self.pa_dac as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegPaDac {
-            // reserved retain default value
+            reserved: (b >> 3) & 0x1F,
             pa_dac: PaDac::from((b >> 0) & 0x7),
         }
     }

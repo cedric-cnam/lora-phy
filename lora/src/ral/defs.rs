@@ -69,25 +69,13 @@ pub struct ModParams {
     pub low_data_rate_optimize: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct PktParams {
     pub preamble_len_in_symb: u16,
     pub implicit_header: bool,
     pub pld_len_in_bytes: u8,
     pub crc_on: bool,
-    pub invert_iq: bool, // this may allow downchirp generation
-}
-
-impl Default for PktParams {
-    fn default() -> Self {
-        Self {
-            preamble_len_in_symb: 8,
-            implicit_header: Default::default(),
-            pld_len_in_bytes: 255,
-            crc_on: Default::default(),
-            invert_iq: Default::default(),
-        }
-    }
+    pub invert_iq: bool, // might allow downchirp generation?
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

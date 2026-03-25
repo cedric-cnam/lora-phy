@@ -37,7 +37,9 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
         },
         pkt_params: lora::PktParams {
             pld_len_in_bytes: PAYLOAD.len() as u8,
+            preamble_len_in_symb: 8,
             invert_iq: args.invert_iq, // TX uplink
+            crc_on: true,
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
@@ -80,12 +82,14 @@ fn receive(lora: &mut LoraModem, args: Args) -> () {
             ..Default::default()
         },
         pkt_params: lora::PktParams {
+            pld_len_in_bytes: 255, // cut RX early
+            preamble_len_in_symb: 8,
             invert_iq: !args.invert_iq, // RX downlink
             ..Default::default()
         },
         rf_freq_in_hz: 868100000,
         sync_word: lora::LORAWAN_SYNC_WORD,
-        symb_nb_timeout: 26, // if rx single
+        symb_nb_timeout: 6, // if rx single
         ..Default::default()
     };
     println!("{params:#?}");
