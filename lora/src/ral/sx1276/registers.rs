@@ -470,9 +470,9 @@ pub struct RegPaConfig {
     pub pa_select: PaSelect,       // 7      1st byte
     pub max_power: MaxPower,       // 6-4    1st byte
     pub output_power: OutputPower, // 3-0    1st byte
-    // unused read-only              7-5    2nd byte
-    pub reserved: u8,             // 4      2nd byte
-    pub pa_ramp_time: PaRampTime, // 3-0    2nd byte
+    unused: u8,                    // 7-5    2nd byte  read-only
+    pub reserved: u8,              // 4      2nd byte
+    pub pa_ramp_time: PaRampTime,  // 3-0    2nd byte
 }
 
 impl Register<2> for RegPaConfig {
@@ -483,7 +483,9 @@ impl Register<2> for RegPaConfig {
             (self.pa_select as u8) << 7
                 | (self.max_power as u8) << 4
                 | (self.output_power as u8) << 0,
-            ((self.reserved & 0x1) as u8) << 4 | (self.pa_ramp_time as u8) << 0,
+            ((self.unused & 0x7) as u8) << 5
+                | ((self.reserved & 0x1) as u8) << 4
+                | (self.pa_ramp_time as u8) << 0,
         ]
     }
 
@@ -493,6 +495,7 @@ impl Register<2> for RegPaConfig {
             pa_select: PaSelect::from((b0 >> 7) & 0x1),
             max_power: MaxPower::from((b0 >> 4) & 0x7),
             output_power: OutputPower::from((b0 >> 0) & 0xF),
+            unused: (b1 >> 5) & 0x7,
             reserved: (b1 >> 4) & 0x1,
             pa_ramp_time: PaRampTime::from((b1 >> 0) & 0xF),
         }
@@ -572,32 +575,28 @@ impl OcpTrim {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegOcp {
-    // unused read-only   7-6
+    unused: u8,            // 7-6  read-only
     pub ocp_on: bool,      // 5
     pub ocp_trim: OcpTrim, // 4-0
-}
-
-impl Default for RegOcp {
-    fn default() -> Self {
-        Self {
-            ocp_on: true,
-            ocp_trim: Default::default(),
-        }
-    }
 }
 
 impl Register<1> for RegOcp {
     const ADDRESS: RegAddress = RegAddress::Ocp;
 
     fn encode(&self) -> [u8; 1] {
-        [(self.ocp_on as u8) << 5 | (self.ocp_trim as u8) << 0]
+        [
+            ((self.unused & 0x3) as u8) << 6
+                | (self.ocp_on as u8) << 5
+                | (self.ocp_trim as u8) << 0,
+        ]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegOcp {
+            unused: (b >> 6) & 0x3,
             ocp_on: (b >> 5) & 0x1 != 0,
             ocp_trim: OcpTrim::from((b >> 0) & 0x1F),
         }
@@ -1159,7 +1158,7 @@ impl TryFrom<usize> for RegMaxPayloadLength {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegModemConfig3 {
-    // unused read-only 7-4
+    unused: u8,                       // 7-4  read-only
     pub low_data_rate_optimize: bool, // 3
     pub agc_auto_on: bool,            // 2
     reserved: u8,                     // 1-0
@@ -1169,7 +1168,8 @@ impl Register<1> for RegModemConfig3 {
     const ADDRESS: RegAddress = RegAddress::ModemConfig3;
 
     fn encode(&self) -> [u8; 1] {
-        [(self.low_data_rate_optimize as u8) << 3
+        [((self.unused & 0xF) as u8) << 4
+            | (self.low_data_rate_optimize as u8) << 3
             | (self.agc_auto_on as u8) << 2
             | (self.reserved as u8) << 0] // add mask if made pub!
     }
@@ -1177,6 +1177,7 @@ impl Register<1> for RegModemConfig3 {
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegModemConfig3 {
+            unused: (b >> 4) & 0xF,
             low_data_rate_optimize: (b >> 3) & 0x1 != 0,
             agc_auto_on: (b >> 2) & 0x1 != 0,
             reserved: (b >> 0) & 0x3,
