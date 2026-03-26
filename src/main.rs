@@ -121,13 +121,25 @@ fn receive(lora: &mut LoraModem, args: Args) -> () {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Args {
     pub rx: bool,
     pub invert_iq: bool,
     pub test: bool,
     pub sf: u8,
     pub freq: u32,
+}
+
+impl Default for Args {
+    fn default() -> Self {
+        Self {
+            rx: Default::default(),
+            invert_iq: Default::default(),
+            test: Default::default(),
+            sf: 7,
+            freq: 868100000,
+        }
+    }
 }
 
 fn main() -> Result<()> {
