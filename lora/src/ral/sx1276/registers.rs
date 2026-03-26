@@ -147,8 +147,9 @@ pub trait Register<const L: usize>: Sized + Default + fmt::Debug + Clone {
  *       | (field as u8) << pos
  *   for any type of field
  *
- * - reserved/unused values may be privately decoded/encoded according to their rw mode on the datasheet
- *   but try to stick to the rules below anyway
+ * - reserved values should be privately decoded/encoded according to their rw mode on the datasheet.
+ *   Regs should be created with Default.
+ * - unused values should be ignored
  */
 
 // RegOpMode
@@ -195,7 +196,7 @@ impl ModulationType {
             0 => ModulationType::Fsk,
             1 => ModulationType::Ook,
             v => {
-                eprintln!("ModulationType::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding ModulationType: {v:#04x}");
                 unimplemented!()
             } // 3 and 4 reserved
         }
@@ -470,9 +471,9 @@ pub struct RegPaConfig {
     pub pa_select: PaSelect,       // 7      1st byte
     pub max_power: MaxPower,       // 6-4    1st byte
     pub output_power: OutputPower, // 3-0    1st byte
-    unused: u8,                    // 7-5    2nd byte  read-only
-    pub reserved: u8,              // 4      2nd byte
-    pub pa_ramp_time: PaRampTime,  // 3-0    2nd byte
+    //  read-only                    7-5    2nd byte
+    reserved: u8,                 // 4      2nd byte
+    pub pa_ramp_time: PaRampTime, // 3-0    2nd byte
 }
 
 impl Register<2> for RegPaConfig {
@@ -483,9 +484,7 @@ impl Register<2> for RegPaConfig {
             (self.pa_select as u8) << 7
                 | (self.max_power as u8) << 4
                 | (self.output_power as u8) << 0,
-            ((self.unused & 0x7) as u8) << 5
-                | ((self.reserved & 0x1) as u8) << 4
-                | (self.pa_ramp_time as u8) << 0,
+            ((self.reserved & 0x1) as u8) << 4 | (self.pa_ramp_time as u8) << 0,
         ]
     }
 
@@ -495,7 +494,6 @@ impl Register<2> for RegPaConfig {
             pa_select: PaSelect::from((b0 >> 7) & 0x1),
             max_power: MaxPower::from((b0 >> 4) & 0x7),
             output_power: OutputPower::from((b0 >> 0) & 0xF),
-            unused: (b1 >> 5) & 0x7,
             reserved: (b1 >> 4) & 0x1,
             pa_ramp_time: PaRampTime::from((b1 >> 0) & 0xF),
         }
@@ -577,7 +575,7 @@ impl OcpTrim {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegOcp {
-    unused: u8,            // 7-6  read-only
+    // unused read-only       7-6
     pub ocp_on: bool,      // 5
     pub ocp_trim: OcpTrim, // 4-0
 }
@@ -586,17 +584,12 @@ impl Register<1> for RegOcp {
     const ADDRESS: RegAddress = RegAddress::Ocp;
 
     fn encode(&self) -> [u8; 1] {
-        [
-            ((self.unused & 0x3) as u8) << 6
-                | (self.ocp_on as u8) << 5
-                | (self.ocp_trim as u8) << 0,
-        ]
+        [(self.ocp_on as u8) << 5 | (self.ocp_trim as u8) << 0]
     }
 
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegOcp {
-            unused: (b >> 6) & 0x3,
             ocp_on: (b >> 5) & 0x1 != 0,
             ocp_trim: OcpTrim::from((b >> 0) & 0x1F),
         }
@@ -626,7 +619,7 @@ impl LnaGain {
             0x05 => LnaGain::G5,
             0x06 => LnaGain::G6,
             v => {
-                eprintln!("LnaGain::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding LnaGain: {v:#04x}");
                 unimplemented!()
             } // unused
         }
@@ -644,7 +637,7 @@ impl LnaBoostLf {
         match value {
             0x00 => LnaBoostLf::Default,
             v => {
-                eprintln!("LnaBoostLf::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding LnaBoostLf: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -664,7 +657,7 @@ impl LnaBoostHf {
             0x00 => LnaBoostHf::Default,
             0x03 => LnaBoostHf::Boost,
             v => {
-                eprintln!("LnaBoostHf::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding LnaBoostHf: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -675,7 +668,7 @@ impl LnaBoostHf {
 pub struct RegLna {
     pub lna_gain: LnaGain,        // 7-5
     pub lna_boost_lf: LnaBoostLf, // 4-3
-    pub reserved: u8,             // 2
+    reserved: u8,                 // 2
     pub lna_boost_hf: LnaBoostHf, // 1-0
 }
 
@@ -907,7 +900,7 @@ impl Bandwidth {
             8 => Bandwidth::KHz250,
             9 => Bandwidth::KHz500,
             v => {
-                eprintln!("Bandwidth::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding Bandwidth: {v:#04x}");
                 unimplemented!()
             } // reserved
         }
@@ -922,7 +915,7 @@ impl CodingRate {
             0x03 => CodingRate::CR4_7,
             0x04 => CodingRate::CR4_8,
             v => {
-                eprintln!("CodingRate::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding CodingRate: {v:#04x}");
                 unimplemented!()
             } // reserved
         }
@@ -940,7 +933,7 @@ impl SpreadingFactor {
             11 => SpreadingFactor::SF11,
             12 => SpreadingFactor::SF12,
             v => {
-                eprintln!("SpreadingFactor::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding SpreadingFactor: {v:#04x}");
                 unimplemented!()
             } // reserved
         }
@@ -1158,7 +1151,7 @@ impl TryFrom<usize> for RegMaxPayloadLength {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RegModemConfig3 {
-    unused: u8,                       // 7-4  read-only
+    // unused read-only                  7-4
     pub low_data_rate_optimize: bool, // 3
     pub agc_auto_on: bool,            // 2
     reserved: u8,                     // 1-0
@@ -1168,8 +1161,7 @@ impl Register<1> for RegModemConfig3 {
     const ADDRESS: RegAddress = RegAddress::ModemConfig3;
 
     fn encode(&self) -> [u8; 1] {
-        [((self.unused & 0xF) as u8) << 4
-            | (self.low_data_rate_optimize as u8) << 3
+        [(self.low_data_rate_optimize as u8) << 3
             | (self.agc_auto_on as u8) << 2
             | (self.reserved as u8) << 0] // add mask if made pub!
     }
@@ -1177,7 +1169,6 @@ impl Register<1> for RegModemConfig3 {
     fn decode(bytes: &[u8; 1]) -> Self {
         let [b] = bytes;
         RegModemConfig3 {
-            unused: (b >> 4) & 0xF,
             low_data_rate_optimize: (b >> 3) & 0x1 != 0,
             agc_auto_on: (b >> 2) & 0x1 != 0,
             reserved: (b >> 0) & 0x3,
@@ -1218,7 +1209,7 @@ impl DetectionOptimize {
             0x03 => DetectionOptimize::SF7ToSF12,
             0x05 => DetectionOptimize::SF6,
             v => {
-                eprintln!("DetectionOptimize::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding DetectionOptimize: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -1297,7 +1288,7 @@ impl HighBwOptimize1 {
             0x03 => HighBwOptimize1::Default,
             0x02 => HighBwOptimize1::KHz500Bw,
             v => {
-                eprintln!("HighBwOptimize1::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding HighBwOptimize1: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -1334,7 +1325,7 @@ impl DetectionThreshold {
             0x0A => DetectionThreshold::SF7ToSF12,
             0x0C => DetectionThreshold::SF6,
             v => {
-                eprintln!("DetectionThreshold::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding DetectionThreshold: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -1396,7 +1387,7 @@ impl HighBwOptimize2 {
             0x64 => HighBwOptimize2::KHz500BwHighFreq,
             0x7F => HighBwOptimize2::KHz500BwLowFreq,
             v => {
-                eprintln!("HighBwOptimize2::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding HighBwOptimize2: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -1433,7 +1424,7 @@ impl InvertIQ2 {
             0x1D => InvertIQ2::Normal,
             0x19 => InvertIQ2::Inverted,
             v => {
-                eprintln!("InvertIQ2::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding InvertIQ2: {v:#04x}");
                 unimplemented!()
             }
         }
@@ -1650,7 +1641,7 @@ impl PaDac {
             0x04 => PaDac::Default,
             0x07 => PaDac::Pa20dbm,
             v => {
-                eprintln!("PaDac::from(u8): unexpected input 0x{v:02X?}");
+                eprintln!("Unexpected value while decoding PaDac: {v:#04x}");
                 PaDac::Default
             } // unexpected value in register
         }

@@ -219,11 +219,10 @@ where
     fn init_reg_defaults(&mut self) -> Result<(), Error<T>> {
         // SX127X_REG_COMMON_LNA
         self.set_pkt_type(PacketType::Gfsk)?;
-        self.write_register(RegLna {
-            lna_gain: LnaGain::G1,
-            lna_boost_lf: LnaBoostLf::Default,
-            reserved: 0x00,
-            lna_boost_hf: LnaBoostHf::Boost,
+        self.write_register({
+            let mut r = RegLna::default();
+            r.lna_boost_hf = LnaBoostHf::Boost;
+            r
         })?;
         // SX127X_REG_GFSK_RX_CONFIG
         self.set_pkt_type(PacketType::Gfsk)?;
