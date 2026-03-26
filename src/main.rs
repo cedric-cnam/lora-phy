@@ -19,9 +19,8 @@ use std::{env, process, thread, time};
 
 use lora::{self, LoraModem, Result, RxType};
 
-const PAYLOAD: &str = "TEST MESSAGE";
+const PAYLOAD: &str = "##### TEST MESSAGE ####";
 const SLEEP_DURATION: time::Duration = time::Duration::from_secs(3);
-const SF: lora::SpreadingFactor = lora::SpreadingFactor::SF7;
 
 fn transmit(lora: &mut LoraModem, args: Args) -> () {
     println!("TRANSMIT");
@@ -31,8 +30,8 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
 
     let params = lora::Params {
         mod_params: lora::ModParams {
-            sf: SF,
-            low_data_rate_optimize: matches!(SF as u8, 11 | 12),
+            sf: args.sf.into(),
+            low_data_rate_optimize: matches!(args.sf, 11 | 12),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
@@ -42,7 +41,7 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
             crc_on: true,
             ..Default::default()
         },
-        rf_freq_in_hz: 868100000,
+        rf_freq_in_hz: args.freq,
         output_pwr_in_dbm: 14, // min=-4, max=15
         sync_word: lora::LORAWAN_SYNC_WORD,
         ..Default::default()
@@ -74,11 +73,10 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
 fn receive(lora: &mut LoraModem, args: Args) -> () {
     println!("RECEIVE");
     println!("-------");
-
     let params = lora::Params {
         mod_params: lora::ModParams {
-            sf: SF,
-            low_data_rate_optimize: matches!(SF as u8, 11 | 12),
+            sf: args.sf.into(),
+            low_data_rate_optimize: matches!(args.sf, 11 | 12),
             ..Default::default()
         },
         pkt_params: lora::PktParams {
@@ -87,7 +85,7 @@ fn receive(lora: &mut LoraModem, args: Args) -> () {
             invert_iq: !args.invert_iq, // RX downlink
             ..Default::default()
         },
-        rf_freq_in_hz: 868100000,
+        rf_freq_in_hz: args.freq,
         sync_word: lora::LORAWAN_SYNC_WORD,
         symb_nb_timeout: 6, // if rx single
         ..Default::default()
@@ -128,6 +126,8 @@ struct Args {
     pub rx: bool,
     pub invert_iq: bool,
     pub test: bool,
+    pub sf: u8,
+    pub freq: u32,
 }
 
 fn main() -> Result<()> {
@@ -138,6 +138,18 @@ fn main() -> Result<()> {
             "--rx" => args.rx = true,
             "--invert" => args.invert_iq = true,
             "--test" => args.test = true,
+            _ if arg.contains("--sf=") => {
+                args.sf = match arg.split('=').skip(1).next() {
+                    Some(v) => v.parse::<u8>().unwrap(),
+                    None => help(),
+                };
+            }
+            _ if arg.contains("--freq=") => {
+                args.freq = match arg.split('=').skip(1).next() {
+                    Some(v) => v.parse().unwrap(),
+                    None => help(),
+                };
+            }
             _ => help(),
         }
     }
@@ -156,6 +168,6 @@ fn main() -> Result<()> {
 }
 
 fn help() -> ! {
-    println!("Usage: lora_phy [--rx] [--invert] [--test]");
+    println!("Usage: lora_phy [--rx] [--invert] [--test] [--sf=<N>] [--freq=<Hz>]");
     process::exit(1)
 }

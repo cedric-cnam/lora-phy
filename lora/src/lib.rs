@@ -29,10 +29,8 @@ pub use ral::defs::*;
 
 use std::time;
 
-use ral::Ral;
-
 use hal::drpi::RpiHal;
-use ral::sx1276::Sx1276Ral;
+use ral::{Ral, sx1276::Sx1276Ral};
 
 pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 

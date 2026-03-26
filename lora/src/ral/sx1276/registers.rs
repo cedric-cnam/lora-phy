@@ -922,7 +922,7 @@ impl CodingRate {
     }
 }
 
-impl SpreadingFactor {
+impl From<u8> for SpreadingFactor {
     fn from(value: u8) -> Self {
         match value {
             6 => SpreadingFactor::SF6,
@@ -934,7 +934,7 @@ impl SpreadingFactor {
             12 => SpreadingFactor::SF12,
             v => {
                 eprintln!("Unexpected value while decoding SpreadingFactor: {v:#04x}");
-                unimplemented!()
+                SpreadingFactor::SF7
             } // reserved
         }
     }
