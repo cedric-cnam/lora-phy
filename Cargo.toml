@@ -8,4 +8,5 @@ edition = "2024"
 
 [dependencies]
 lora = { version = "0.1.0", path = "lora" }
-rand = "0.10.0"
+rand = "0.10"
+chrono = "0.4"

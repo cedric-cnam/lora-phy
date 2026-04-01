@@ -34,10 +34,11 @@ use ral::{Ral, sx1276::Sx1276Ral};
 
 pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 
-pub const LORAWAN_SYNC_WORD: u8 = 0x34;
+pub const LORAWAN_PRIVATE_SYNC_WORD: u8 = 0x12;
+pub const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
 
 /// see, Semtech AN1200.13
-fn compute_time_on_air(
+pub fn compute_time_on_air(
     sf: SpreadingFactor,
     bw: Bandwidth,
     cr: CodingRate,
@@ -106,7 +107,7 @@ impl LoraModem {
             params.pkt_params.pld_len_in_bytes,
             params.pkt_params.implicit_header,
             params.pkt_params.crc_on,
-        ) + Duration::from_millis(50);
+        ) + Duration::from_millis(10);
         let out = if let Some(outcome) = self.ral.poll_interrupts(false, Some(timeout))? {
             match outcome {
                 ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
@@ -148,5 +149,44 @@ impl LoraModem {
 
         self.ral.set_sleep()?;
         out
+    }
+}
+
+pub struct LoraTransmitter {
+    ral: Sx1276Ral<RpiHal>,
+}
+
+impl LoraTransmitter {
+    pub fn init(params: Params) -> Result<Self> {
+        let hal = RpiHal::init()?;
+
+        let mut ral = Sx1276Ral::new(hal);
+        ral.reset()?;
+        ral.init()?;
+        ral.set_sleep()?;
+
+        // config tx params once for faster consecutive txs
+        ral.setup_lora(params)?;
+
+        Ok(LoraTransmitter { ral })
+    }
+
+    pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<()> {
+        if payload.len() > 255 {
+            return Err(Error::PayloadLenOver255);
+        }
+
+        self.ral.set_dio_irq_params(vec![IrqFlag::TxDone])?;
+        self.ral.set_pkt_payload(payload)?;
+        self.ral.set_tx()?;
+
+        if let Some(outcome) = self.ral.poll_interrupts(false, Some(timeout))? {
+            match outcome {
+                ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
+            }
+        } else {
+            Err(Error::NoOutcome)
+        }
     }
 }
