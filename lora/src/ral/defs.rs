@@ -71,11 +71,18 @@ pub struct ModParams {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct PktParams {
+    /// set to 6/8 for rx single timeout;
+    /// must be > 4
     pub preamble_len_in_symb: u16,
     pub implicit_header: bool,
+    /// tx: size of the memory location to be transmitted;
+    /// rx filter: if pkt header indicates it's larger throw CRC error;
+    /// must be > 0
     pub pld_len_in_bytes: u8,
+    /// mandatory in tx, rx derives it from explicit header
     pub crc_on: bool,
-    pub invert_iq: bool, // might allow downchirp generation?
+    /// allows downchirp generation & reception
+    pub invert_iq: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -86,19 +93,6 @@ pub struct Params {
     pub output_pwr_in_dbm: i8,
     pub sync_word: u8,
     pub symb_nb_timeout: u8, // Rx only parameter
-}
-
-impl Default for Params {
-    fn default() -> Self {
-        Self {
-            mod_params: Default::default(),
-            pkt_params: Default::default(),
-            rf_freq_in_hz: 434000000,
-            output_pwr_in_dbm: Default::default(),
-            sync_word: 0x12,
-            symb_nb_timeout: 0,
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

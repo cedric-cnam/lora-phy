@@ -39,6 +39,39 @@ pub use error::Error;
 /// Threshold between low and high RF bands (i.e.: 433 MHz and 868/915 MHz)
 pub const RF_FREQUENCY_MID_BAND_THRESHOLD: u32 = 525000000;
 
+const REG_OVERRIDE_RESET_VALUES: [(PacketType, RegAddress, u8); 15] = [
+    // SX127X_REG_COMMON_LNA: LnaGain::G1 LnaBoostHf::Default LnaBoostHf::Boost
+    (PacketType::Gfsk, RegAddress::Lna, 0x23),
+    // SX127X_REG_GFSK_RX_CONFIG
+    (PacketType::Gfsk, RegAddress::FifoAddrPtr, 0x1E),
+    // SX127X_REG_GFSK_RSSI_CONFIG
+    (PacketType::Gfsk, RegAddress::FifoTxBaseAddr, 0xD2),
+    // SX127X_REG_GFSK_AFC_FEI
+    (PacketType::Gfsk, RegAddress::PktRssiValue, 0x01),
+    // SX127X_REG_GFSK_PREAMBLE_DETECT
+    (PacketType::Gfsk, RegAddress::SymbTimeoutLsb, 0xAA),
+    // SX127X_REG_GFSK_OSC
+    (PacketType::Gfsk, RegAddress::HopPeriod, 0x07),
+    // SX127X_REG_GFSK_SYNC_CONFIG
+    (PacketType::Gfsk, RegAddress::GfskSyncConfig, 0x92),
+    // SX127X_REG_GFSK_SYNC_VALUE_1
+    (PacketType::Gfsk, RegAddress::FeiMsb, 0xC1),
+    // SX127X_REG_GFSK_SYNC_VALUE_2
+    (PacketType::Gfsk, RegAddress::FeiMid, 0x94),
+    // SX127X_REG_GFSK_SYNC_VALUE_3
+    (PacketType::Gfsk, RegAddress::FeiLsb, 0xC1),
+    // SX127X_REG_GFSK_PACKET_CONFIG_1
+    (PacketType::Gfsk, RegAddress::IfFreq2, 0xD8),
+    // SX127X_REG_GFSK_FIFO_THRESH
+    (PacketType::Gfsk, RegAddress::GfskFifoThresh, 0x9F),
+    // SX127X_REG_GFSK_IMAGE_CAL
+    (PacketType::Gfsk, RegAddress::InvertIQ2, 0x02),
+    // SX127X_REG_COMMON_DIO_MAPPING_1: Dio0::RxDone Dio1::RxTimeout Dio2::FhssChangeChannel Dio3::CadDone
+    (PacketType::Gfsk, RegAddress::DioMapping, 0x00),
+    // SX127X_REG_COMMON_DIO_MAPPING_2: Dio4::CadDetected Dio5::Nop MapPreambleDetect::Rssi
+    (PacketType::Gfsk, RegAddress::DioMapping2, 0x30),
+];
+
 /* Functions that go here are ral_ */
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -217,60 +250,18 @@ where
 
     // init
     fn init_reg_defaults(&mut self) -> Result<(), Error<T>> {
-        // SX127X_REG_COMMON_LNA
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.write_register({
-            let mut r = RegLna::default();
-            r.lna_boost_hf = LnaBoostHf::Boost;
-            r
-        })?;
-        // SX127X_REG_GFSK_RX_CONFIG
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::FifoAddrPtr, &[0x1E])?;
-        // SX127X_REG_GFSK_RSSI_CONFIG
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::FifoTxBaseAddr, &[0xD2])?;
-        // SX127X_REG_GFSK_AFC_FEI
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::PktRssiValue, &[0x01])?;
-        // SX127X_REG_GFSK_PREAMBLE_DETECT
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::SymbTimeoutLsb, &[0xAA])?;
-        // SX127X_REG_GFSK_OSC
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::HopPeriod, &[0x07])?;
-        // SX127X_REG_GFSK_SYNC_CONFIG
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::GfskSyncConfig, &[0x92])?;
-        // SX127X_REG_GFSK_SYNC_VALUE_1
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::FeiMsb, &[0xC1])?;
-        // SX127X_REG_GFSK_SYNC_VALUE_2
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::FeiMid, &[0x94])?;
-        // SX127X_REG_GFSK_SYNC_VALUE_3
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::FeiLsb, &[0xC1])?;
-        // SX127X_REG_GFSK_PACKET_CONFIG_1
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::IfFreq2, &[0xD8])?;
-        // SX127X_REG_GFSK_FIFO_THRESH
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::GfskFifoThresh, &[0x9F])?;
-        // SX127X_REG_GFSK_IMAGE_CAL
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.hal.write(RegAddress::InvertIQ2, &[0x02])?;
-        // SX127X_REG_COMMON_DIO_MAPPING_1 SX127X_REG_COMMON_DIO_MAPPING_2
-        self.set_pkt_type(PacketType::Gfsk)?;
-        self.write_register(RegDioMapping {
-            dio0_mapping: Dio0::RxDone,
-            dio1_mapping: Dio1::RxTimeout,
-            dio2_mapping: Dio2::FhssChangeChannel,
-            dio3_mapping: Dio3::CadDone,
-            dio4_mapping: Dio4::CadDetected,
-            dio5_mapping: Dio5::Nop,
-            map_preamble_detect: MapPreambleDetect::Rssi,
-        })
+        for (pkt_type, address, value) in REG_OVERRIDE_RESET_VALUES {
+            self.set_pkt_type(pkt_type)?;
+            #[cfg(feature = "log_registers")]
+            println!(
+                "write: {:#04x} {:02x?} Init Reg{:?}",
+                address as u8,
+                &[value],
+                address
+            );
+            self.hal.write(address, &[value])?;
+        }
+        Ok(())
     }
 
     // setup_lora
@@ -436,16 +427,16 @@ where
         let mut invert_iq: RegInvertIQ = self.read_register()?;
         let invert_iq2 = if self.invert_iq_is_on {
             if is_tx_on {
-                invert_iq.invert_iq_rx = false; // receive Upchirps
-                invert_iq.invert_iq_tx = false; // transmit Downchirp
+                invert_iq.invert_iq_rx = false;
+                invert_iq.invert_iq_tx = false; // transmit Downchirps
             } else {
-                invert_iq.invert_iq_rx = true; // receive Downchirps -> RX default
-                invert_iq.invert_iq_tx = true; // transmit Upchirps
+                invert_iq.invert_iq_rx = true; // RX default, receive Downchirps
+                invert_iq.invert_iq_tx = true;
             }
-            RegInvertIQ2(InvertIQ2::Inverted)
+            RegInvertIQ2(InvertIQ2::Inverted) // optimization
         } else {
             invert_iq.invert_iq_rx = false; // receive Upchirps
-            invert_iq.invert_iq_tx = true; // transmit Upchirps -> TX default
+            invert_iq.invert_iq_tx = true; // TX default, transmit Upchirps
             RegInvertIQ2(InvertIQ2::Normal)
         };
         self.write_register(invert_iq)?;

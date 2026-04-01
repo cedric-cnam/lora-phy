@@ -17,11 +17,11 @@
     - write RegLna: G1, boost_hf(true)
     - write RegOpMode: long_range(true), shared(false), low_freq(true), sleep(000)
     - op_mode standby(001)
-- config_pa_ramp_time: US50
-    - read RegPaRamp, set time, write RegPaRamp
-- config_power: config(input)
-    - write RegPaConfig: boost(true), max(0), power(input-2, max=17, min=2)
 - transmit:
+    - config_pa_ramp_time: US50
+        - read RegPaRamp, set time, write RegPaRamp
+    - config_power: config(input)
+        - write RegPaConfig: boost(true), max(0), power(input-2, max=17, min=2)
     - write RegDioMapping1: Dio0(TxDone(01)), Dio2(Nop(11)), Dio3(Nop(11)), Dio4(CadDone(00))
     - write RegIrqFlags: 0xFF
     - write RegIrqFlagsMask: !TxDone
@@ -33,4 +33,11 @@
 Olivier version: after transmit
     - monitors dio0
     - write RegIrqFlags: 0xFF
+- receive:
+    - op_mode: rx (101)
+    - on dio0 true, receive_bytes:
+        - read RegIrqFlags, check and reset CRC
+        - copy RegFifoRxCurrentAddr in RegFifoAddrPtr
+        - read RegRxNbBytes
+        - fifo_read: payload
 ```

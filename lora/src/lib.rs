@@ -52,7 +52,8 @@ impl LoraModem {
         Ok(LoraModem { ral })
     }
 
-    pub fn transmit(&mut self, params: Params, data: &[u8]) -> Result<()> {
+    /// blocking 1:1 replica of the SWL2001 MAC layer TX function
+    pub fn lr1_stack_mac_tx_lora(&mut self, params: Params, data: &[u8]) -> Result<()> {
         if data.len() > 255 {
             return Err(Error::PayloadLenOver255);
         }
@@ -64,7 +65,7 @@ impl LoraModem {
 
         let out = if let Some(outcome) = self
             .ral
-            .poll_interrupts(false, Some(time::Duration::from_secs(2)))?
+            .poll_interrupts(false, Some(time::Duration::from_secs(10)))?
         {
             match outcome {
                 ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
@@ -78,7 +79,8 @@ impl LoraModem {
         out
     }
 
-    pub fn receive(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
+    /// blocking 1:1 replica of the SWL2001 MAC layer RX function
+    pub fn lr1_stack_mac_rx_lora(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
         let timeout = match rx_type {
             RxType::TimeoutMs(t) => Some(time::Duration::from_millis(t.into())),
             _ => None,
