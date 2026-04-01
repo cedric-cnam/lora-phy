@@ -52,6 +52,23 @@ pub enum Bandwidth {
     KHz500,
 }
 
+impl From<Bandwidth> for u32 {
+    fn from(value: Bandwidth) -> Self {
+        match value {
+            Bandwidth::KHz7_8 => 7812,
+            Bandwidth::KHz10_4 => 10417,
+            Bandwidth::KHz15_6 => 15625,
+            Bandwidth::KHz20_8 => 20833,
+            Bandwidth::KHz31_25 => 31250,
+            Bandwidth::KHz41_7 => 41667,
+            Bandwidth::KHz62_5 => 62500,
+            Bandwidth::KHz125 => 125000,
+            Bandwidth::KHz250 => 250000,
+            Bandwidth::KHz500 => 500000,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum CodingRate {
     #[default]
