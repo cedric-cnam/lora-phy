@@ -19,14 +19,15 @@ use std::time::{Duration, Instant};
 
 use lora::{self, LoraModem, Result};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Args {
     // pub rx: bool,
     pub invert_iq: bool,
     pub sf: u8,
     pub freq: u32,
+    pub power: i8,
     pub period: Duration,
-    pub payload: &'static str,
+    pub payload: String,
 }
 
 impl Default for Args {
@@ -35,14 +36,15 @@ impl Default for Args {
             // rx: false,
             invert_iq: false,
             sf: 7,
-            freq: 868100000,
+            freq: 868_100_000,
+            power: 14,
             period: Duration::from_secs(3),
-            payload: "##### TEST MESSAGE ####",
+            payload: "##### TEST MESSAGE ####".into(),
         }
     }
 }
 
-fn parse_value<T>(arg: String) -> T
+fn parse_value<T>(arg: &str) -> T
 where
     T: std::str::FromStr,
     T::Err: std::fmt::Debug,
@@ -54,7 +56,9 @@ where
 }
 
 fn help() -> ! {
-    println!("Usage: lora_phy [--invert] [--sf=<SF>] [--freq=<Hz>] [--period=<s>] [--payload=str]");
+    println!(
+        "Usage: lora_phy [--sf=<7..12>] [--freq=<Hz>] [--power=<-4..15>] [--period=<seconds>] [--payload=<string>] [--invert]"
+    );
     std::process::exit(1)
 }
 
@@ -62,15 +66,16 @@ fn main() -> Result<()> {
     let mut args = Args::default();
 
     for arg in std::env::args().skip(1) {
-        match arg.as_str() {
+        match &arg[..] {
             // "--rx" => args.rx = true,
-            "--invert" => args.invert_iq = true,
-            _ if arg.starts_with("--sf=") => args.sf = parse_value(arg),
-            _ if arg.starts_with("--freq=") => args.freq = parse_value(arg),
+            _ if arg.starts_with("--sf=") => args.sf = parse_value(&arg),
+            _ if arg.starts_with("--freq=") => args.freq = parse_value(&arg),
+            _ if arg.starts_with("--power=") => args.power = parse_value(&arg),
             _ if arg.starts_with("--period=") => {
-                args.period = Duration::from_secs(parse_value(arg))
+                args.period = Duration::from_secs(parse_value(&arg))
             }
-            _ if arg.starts_with("--payload=") => args.payload = arg.leak(),
+            _ if arg.starts_with("--payload=") => args.payload = parse_value(&arg),
+            "--invert" => args.invert_iq = true,
             _ => help(),
         }
     }
@@ -85,7 +90,7 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
     println!("TRANSMIT");
     println!("------------------------------------");
 
-    println!("payload: {}", args.payload);
+    println!("Payload: \"{}\"", args.payload);
 
     let params = lora::Params {
         mod_params: lora::ModParams {
@@ -99,10 +104,10 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
             implicit_header: false,
             pld_len_in_bytes: args.payload.len() as u8,
             crc_on: true,
-            invert_iq: args.invert_iq, // negate for rx
+            invert_iq: args.invert_iq,
         },
         rf_freq_in_hz: args.freq,
-        output_pwr_in_dbm: 14,
+        output_pwr_in_dbm: args.power,
         sync_word: lora::LORAWAN_SYNC_WORD,
         symb_nb_timeout: 0,
     };
@@ -110,7 +115,7 @@ fn transmit(lora: &mut LoraModem, args: Args) -> () {
 
     let mut count: u32 = 0;
     loop {
-        println!("Start TX attempt #{count}...");
+        println!("Start TX #{count}...");
         let start = Instant::now();
         let out = lora.lr1_stack_mac_tx_lora(params, args.payload.as_bytes());
         let duration = start.elapsed();

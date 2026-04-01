@@ -98,7 +98,8 @@ pub struct PktParams {
     pub pld_len_in_bytes: u8,
     /// mandatory in tx, rx derives it from explicit header
     pub crc_on: bool,
-    /// allows downchirp generation & reception
+    /// allows downchirp generation & reception;
+    /// in LoRaWAN, set to true for rx
     pub invert_iq: bool,
 }
 
