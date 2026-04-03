@@ -23,6 +23,7 @@ pub use error::Error;
 // HAL for the Dragino LoRa GPS HAT for Raspberry Pi
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use rppal::{gpio, spi};
@@ -30,6 +31,8 @@ use rppal::{gpio, spi};
 use super::{Hal, IrqMode, PullMode};
 
 type Result<T> = std::result::Result<T, Error>;
+
+static BOOST: OnceLock<()> = OnceLock::new();
 
 #[derive(Debug)]
 struct InputPin {
@@ -51,7 +54,9 @@ pub struct RpiHal {
 }
 
 impl RpiHal {
-    pub fn init() -> Result<Self> {
+    pub fn init(boost: bool) -> Result<Self> {
+        BOOST.set(()).expect("HAL should be uninitialized");
+
         let mut rpi = RpiHal {
             spi: spi::Spi::new(
                 spi::Bus::Spi0,

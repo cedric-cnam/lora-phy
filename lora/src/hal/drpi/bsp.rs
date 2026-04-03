@@ -34,7 +34,7 @@ const SX1276_MBED_SHIELD: MbedShield = MbedShield::SX1276MB1MAS;
 
 pub struct DraginoHat;
 
-impl Bsp for DraginoHat {
+impl DraginoHat {
     fn get_tx_cfg<T: Hal>(
         _: &Sx1276Ral<T>, // RAL context
         system_output_pwr_in_dbm: i8,
@@ -78,13 +78,7 @@ impl Bsp for DraginoHat {
                 PaSelect::Rfo => (-4, 15),
             };
 
-            if power < min {
-                min
-            } else if power > max {
-                max
-            } else {
-                power
-            }
+            power.clamp(min, max)
         };
 
         TxCfgOutputParams {
@@ -92,6 +86,28 @@ impl Bsp for DraginoHat {
             pa_ramp_time: PaRampTime::US40,
             chip_output_pwr_in_dbm_configured: chip_output_pwr_in_dbm,
             chip_output_pwr_in_dbm_expected: chip_output_pwr_in_dbm,
+        }
+    }
+}
+
+impl Bsp for DraginoHat {
+    fn get_tx_cfg<T: Hal>(
+        context: &Sx1276Ral<T>, // RAL context
+        system_output_pwr_in_dbm: i8,
+        freq_in_hz: u32,
+    ) -> TxCfgOutputParams {
+        if super::BOOST.get().is_some() {
+            TxCfgOutputParams {
+                pa_cfg: PaCfgParams {
+                    pa_select: PaSelect::PaBoost,
+                    is_20_dbm_output_on: false,
+                },
+                pa_ramp_time: PaRampTime::US40,
+                chip_output_pwr_in_dbm_configured: system_output_pwr_in_dbm.clamp(2, 17),
+                chip_output_pwr_in_dbm_expected: system_output_pwr_in_dbm.clamp(2, 17),
+            }
+        } else {
+            DraginoHat::get_tx_cfg(context, system_output_pwr_in_dbm, freq_in_hz)
         }
     }
 

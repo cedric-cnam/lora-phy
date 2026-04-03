@@ -74,6 +74,7 @@ struct CliOptions {
     sf: u8,
     freq: u32,
     power: i8,
+    boost: bool,
     payload_len: usize,
     wait: Duration,
     nb_pkt: u32,
@@ -96,6 +97,7 @@ OPTIONS:
     --sf <7..12>        Spreading Factor                (default: {DEFAULT_SF})
     --freq <Hz>         Frequency in Hz                 (default: {DEFAULT_FREQ})
     --power <-4..15>    TX power in dBm                 (default: {DEFAULT_POWER})
+    --boost             Enable TX power <2..17> dBm range
     --payload <1..255>  Payload size in bytes           (default: {DEFAULT_PAYLOAD_LEN})
     --wait <ms>         Wait between TX in ms           (default: {DEFAULT_WAIT_MS})
     --nbpkt <n>         Stop after n packets            (default: {DEFAULT_NBPKT})
@@ -121,6 +123,7 @@ fn parse_args() -> CliOptions {
         sf: DEFAULT_SF,
         freq: DEFAULT_FREQ,
         power: DEFAULT_POWER,
+        boost: false,
         payload_len: DEFAULT_PAYLOAD_LEN,
         wait: Duration::from_millis(DEFAULT_WAIT_MS),
         nb_pkt: DEFAULT_NBPKT,
@@ -146,6 +149,7 @@ fn parse_args() -> CliOptions {
             "--sf" => config.sf = parse_arg(&arg, args.next()),
             "--freq" => config.freq = parse_arg(&arg, args.next()),
             "--power" => config.power = parse_arg(&arg, args.next()),
+            "--boost" => config.boost = true,
             "--payload" => config.payload_len = parse_arg(&arg, args.next()),
             "--wait" => config.wait = Duration::from_millis(parse_arg(&arg, args.next())),
             "--nbpkt" => config.nb_pkt = parse_arg(&arg, args.next()),
@@ -218,7 +222,7 @@ pub fn main() -> Result<()> {
     let tx_timeout = toa * 2 + Duration::from_millis(100);
 
     // -- Init radio - no join, no LoRaWAN, direct PHY --
-    let mut lora = LoraTransmitter::init(tx_params)?;
+    let mut lora = LoraTransmitter::init(tx_params, config.boost)?;
 
     // -- Display --
     println!(".------------------------------------.");

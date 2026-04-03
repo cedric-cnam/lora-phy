@@ -77,7 +77,7 @@ pub struct LoraModem {
 
 impl LoraModem {
     pub fn init() -> Result<Self> {
-        let hal = RpiHal::init()?;
+        let hal = RpiHal::init(false)?;
 
         let mut ral = Sx1276Ral::new(hal);
         ral.reset()?;
@@ -157,8 +157,8 @@ pub struct LoraTransmitter {
 }
 
 impl LoraTransmitter {
-    pub fn init(params: Params) -> Result<Self> {
-        let hal = RpiHal::init()?;
+    pub fn init(params: Params, boost: bool) -> Result<Self> {
+        let hal = RpiHal::init(boost)?;
 
         let mut ral = Sx1276Ral::new(hal);
         ral.reset()?;
