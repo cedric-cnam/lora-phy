@@ -55,7 +55,9 @@ pub struct RpiHal {
 
 impl RpiHal {
     pub fn init(boost: bool) -> Result<Self> {
-        BOOST.set(()).expect("HAL should be uninitialized");
+        if boost {
+            BOOST.set(()).expect("HAL should be uninitialized");
+        }
 
         let mut rpi = RpiHal {
             spi: spi::Spi::new(
