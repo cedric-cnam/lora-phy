@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use rand::RngExt;
 
-use lora::{self, LoraTransmitter, Result};
+use lora::{self, LoraDevice, Result};
 
 // -- Default values -----------------------------------------------------
 const DEFAULT_SF: u8 = 7;
@@ -79,6 +79,8 @@ struct CliOptions {
     wait: Duration,
     nb_pkt: u32,
     jammer: bool,
+    down: bool,
+    rx: bool,
     dev_id: u16,
     log_file: Option<String>,
 }
@@ -104,6 +106,8 @@ OPTIONS:
     --devid <0..65535>  Device identifier               (default: {DEFAULT_DEV_ID})
     --log <file>        Activate CSV logging
     --jammer            Jammer mode: wait=0, infinite loop
+    --down              Inverts I/Q for downchirp generation/reception
+    --rx                Continuous reception mode
     --help              Print this help message
 
 PAYLOAD FORMAT:
@@ -128,6 +132,8 @@ fn parse_args() -> CliOptions {
         wait: Duration::from_millis(DEFAULT_WAIT_MS),
         nb_pkt: DEFAULT_NBPKT,
         jammer: false,
+        down: false,
+        rx: false,
         dev_id: DEFAULT_DEV_ID,
         log_file: None,
     };
@@ -156,6 +162,8 @@ fn parse_args() -> CliOptions {
             "--devid" => config.dev_id = parse_arg(&arg, args.next()),
             "--log" => config.log_file = Some(parse_arg(&arg, args.next())),
             "--jammer" => config.jammer = true,
+            "--down" => config.down = true,
+            "--rx" => config.rx = true,
             "--help" | "-h" => {
                 print_usage();
                 std::process::exit(0);
@@ -188,7 +196,55 @@ fn parse_args() -> CliOptions {
 
 pub fn main() -> Result<()> {
     let config = parse_args();
+    if config.rx {
+        continuous_receive(config)
+    } else {
+        periodic_send(config)
+    }
+}
 
+fn continuous_receive(config: CliOptions) -> Result<()> {
+    let rx_params = lora::Params {
+        mod_params: lora::ModParams {
+            sf: config.sf.into(),
+            bw: BANDWIDTH,
+            cr: CODING_RATE,
+            low_data_rate_optimize: matches!(config.sf, 11 | 12),
+        },
+        pkt_params: lora::PktParams {
+            preamble_len_in_symb: PREAMBLE_LEN,
+            implicit_header: false,
+            pld_len_in_bytes: 255,
+            crc_on: false,
+            invert_iq: config.down,
+        },
+        rf_freq_in_hz: config.freq,
+        output_pwr_in_dbm: config.power,
+        sync_word: SYNC_WORD,
+        symb_nb_timeout: 0,
+    };
+
+    let mut lora = LoraDevice::init(rx_params, false)?;
+
+    println!(".--------------------------.");
+    println!("|  lora_phy - RX LoRa PHY  |");
+    println!("'--------------------------'");
+    println!(
+        "  SF{}  |  {:.3} MHz  |  BW=125kHz  |  CR=4/5",
+        config.sf,
+        config.freq as f64 / 1e6,
+    );
+    println!("------------------------------------------");
+
+    loop {
+        // Blocking reception
+        let rx_result = lora.receive_blocking();
+        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
+        println!("{timestamp} - RX: {rx_result:X?}");
+    }
+}
+
+fn periodic_send(config: CliOptions) -> Result<()> {
     let tx_params = lora::Params {
         mod_params: lora::ModParams {
             sf: config.sf.into(),
@@ -201,7 +257,7 @@ pub fn main() -> Result<()> {
             implicit_header: false,
             pld_len_in_bytes: config.payload_len as u8,
             crc_on: true,
-            invert_iq: false,
+            invert_iq: config.down,
         },
         rf_freq_in_hz: config.freq,
         output_pwr_in_dbm: config.power,
@@ -222,7 +278,7 @@ pub fn main() -> Result<()> {
     let tx_timeout = toa * 2 + Duration::from_millis(100);
 
     // -- Init radio - no join, no LoRaWAN, direct PHY --
-    let mut lora = LoraTransmitter::init(tx_params, config.boost)?;
+    let mut lora = LoraDevice::init(tx_params, config.boost)?;
 
     // -- Display --
     println!(".------------------------------------.");

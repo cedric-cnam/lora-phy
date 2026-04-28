@@ -152,11 +152,11 @@ impl LoraModem {
     }
 }
 
-pub struct LoraTransmitter {
+pub struct LoraDevice {
     ral: Sx1276Ral<RpiHal>,
 }
 
-impl LoraTransmitter {
+impl LoraDevice {
     pub fn init(params: Params, boost: bool) -> Result<Self> {
         let hal = RpiHal::init(boost)?;
 
@@ -165,10 +165,10 @@ impl LoraTransmitter {
         ral.init()?;
         ral.set_sleep()?;
 
-        // config tx params once for faster consecutive txs
+        // config tx params once for faster consecutive txs/rxs
         ral.setup_lora(params)?;
 
-        Ok(LoraTransmitter { ral })
+        Ok(LoraDevice { ral })
     }
 
     pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<()> {
@@ -183,6 +183,25 @@ impl LoraTransmitter {
         if let Some(outcome) = self.ral.poll_interrupts(false, Some(timeout))? {
             match outcome {
                 ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
+            }
+        } else {
+            Err(Error::NoOutcome)
+        }
+    }
+
+    pub fn receive_blocking(&mut self) -> Result<Vec<u8>> {
+        self.ral.set_dio_irq_params(vec![
+            IrqFlag::RxDone,
+            IrqFlag::RxTimeout,
+            IrqFlag::PayloadCrcError,
+        ])?;
+        self.ral.set_rx(RxType::Continuous)?;
+
+        if let Some(outcome) = self.ral.poll_interrupts(false, None)? {
+            match outcome {
+                ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
+                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {

@@ -71,6 +71,8 @@ Offset: 0 1 2 3 4 5 6 7 8 ...
 | `--devid <0-65535>`| Device identifier                    | `1`         |
 | `--log <file>`     | Enable CSV logging                   | disabled    |
 | `--jammer`         | Jammer mode (wait=0, infinite loop)  | disabled    |
+| `--down`           | Downchirp generation/reception       | disabled    |
+| `--rx`             | Continuous reception mode            | disabled    |
 
 ### Run examples
 
