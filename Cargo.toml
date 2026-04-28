@@ -2,11 +2,11 @@
 members = ["lora"]
 
 [package]
-name = "phy_dev"
+name = "lora_phy"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 lora = { version = "0.1.0", path = "lora" }
-rand = "0.8.5"
+rand = "0.10"
 chrono = "0.4"

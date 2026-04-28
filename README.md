@@ -1,117 +1,96 @@
-# CLUES — Fork modifié
+# LoRa PHY driver library for the Raspberry Pi Dragino HAT
 
-Fork de [MMw-Unibo/CLUES](https://github.com/MMw-Unibo/CLUES) — Simulateur de couche physique LoRaWAN.
+This directory provides a driver library to program LoRa devices using a Raspberry Pi 3B+ and the Dragino HAT v1.4.
 
-## Modifications apportées
+Initially forked from [MMw-Unibo/CLUES](https://github.com/MMw-Unibo/CLUES).
 
-Ce fork ajoute les fonctionnalités suivantes par rapport au dépôt original :
+## Getting started
 
-- **Transmission bloquante (`transmit_blocking`)** : ajout dans la lib `lora` d'une méthode qui attend le signal TxDone sur DIO0 avant de rendre la main, garantissant qu'un paquet est entièrement émis avant d'envoyer le suivant.
-- **Identification des paquets** : chaque payload contient un header structuré `[MAGIC 0xCAFE][DEV_ID][PKT_COUNT]` permettant de filtrer les paquets côté gateway.
-- **Option `--devid`** : identifiant unique du device (0-65535) intégré dans chaque payload.
-- **Mode Jammer (`--jammer`)** : envoi continu sans délai inter-paquet pour simuler un brouilleur radio.
-- **Log CSV (`--log`)** : journalisation détaillée de chaque transmission avec timestamp, durée TX, statut, payload hex.
-- **Sync word public (`0x34`)** : les paquets sont visibles par les gateways LoRaWAN standard.
+Install Rust with a suitable linker (e.g. `gcc`). Install Docker and run `cargo install cross --git https://github.com/cross-rs/cross` to enable cross compilation. You can skip the Docker and `cross` setup steps if you are installing Rust on a Raspberry Pi for direct compilation.
 
+You need a [Raspberry Pi 3B](https://en.wikipedia.org/wiki/Raspberry_Pi) and a [Dragino LoRa GPS HAT v1.4](https://www.dragino.com/downloads/downloads/LoRa-GPS-HAT/LoRa_GPS_HAT_UserManual_v1.0.pdf) module. Install Raspberry Pi OS 64bits (tested on [this version]((https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2023-10-10/))) and make sure the SPI interface is enabled with `sudo raspi-config`.
 
-## Architecture
-```text
+You can either clone this repo and install rust on the Raspberry Pis (as above, minus the installation of Docker and `cross`) to automatically build & run for their architecture, or you can [cross compile](https://github.com/cross-rs/cross) the binaries with
 
-code/
-├── lora/ # Lib Rust — driver SX1276
-│ └── src/lib.rs # transmit_blocking(), TxTimeout
-├── phy_dev/ # Application TX LoRa PHY (sans join LoRaWAN)
-│ └── src/main.rs # boucle d'envoi avec header CAFE
+```bash
+cross build  --target aarch64-unknown-linux-gnu --release
 ```
 
-## Format du payload
+and transfer them over via ssh with `scp` or using an USB drive. When cross-compiling, the output binaries can be found under `target/aarch64-unknown-linux-gnu/release/`. As an example, we provide a `lora_phy` binary to periodically send LoRa transmissions with various options. Transfer the binary on the first Raspberry Pi and run it with `./lora_phy`. Check available options with `./lora_phy --help`.
 
-Chaque paquet envoyé contient un header de 8 octets suivi de données aléatoires :
-Offset : 0 1 2 3 4 5 6 7 8 ...
+## Example driver overview
+
+The example `src/main.rs` driver implements the following features:
+
+- **Blocking transmission (`transmit_blocking`)**: waits for the TxDone signal on DIO0 before returning control, ensuring that a packet is fully transmitted before sending the next one
+- **Packet identification**: each payload contains a structured header `[MAGIC 0xCAFE][DEV_ID][PKT_COUNT]`, allowing packets to be filtered on the gateway side
+- **`--devid` option**: unique device identifier (0–65535) embedded in each payload
+- **Jammer mode (`--jammer`)**: continuous transmission without inter-packet delay to simulate a radio jammer
+- **CSV logging (`--log`)**: detailed logging of each transmission with timestamp, TX duration, status, and payload in hex format
+- **Public sync word (`0x34`)**: packets are visible to standard LoRaWAN gateways
+
+### Architecture
+
+```text
+code/
+|-- lora/             # Rust library — SX1276 driver
+|   |-- src/lib.rs    # init(), transmit_blocking()
+|   ...
+|-- src/              # LoRa PHY TX application (no LoRaWAN join)
+|   |-- main.rs       # sending loop with CAFE header
+```
+
+### Payload Format
+
+Each transmitted packet contains an 8-byte header followed by random data:
+
+Offset: 0 1 2 3 4 5 6 7 8 ...
 
 ```text
 [CA] [FE] [00] [01] [00] [00] [00] [2A] [random...]
-──MAGIC── ──DEV_ID─ ─PKT_COUNT──padding────────────
+--MAGIC-- --DEV_ID- -PKT_COUNT--padding------------
 ```
 
-| Champ | Taille | Description |
-|-------|--------|-------------|
-| MAGIC | 2 octets | Signature fixe `0xCAFE` |
-| DEV_ID | 2 octets | Identifiant du device (big-endian) |
-| PKT_COUNT | 4 octets | Compteur de paquet (big-endian) |
-| Padding | variable | Octets aléatoires jusqu'à `--payload` |
+| Field     | Size        | Description                    |
+|-----------|-------------|--------------------------------|
+| MAGIC     | 2 bytes     | Fixed signature `0xCAFE`       |
+| DEV_ID    | 2 bytes     | Device identifier (big-endian) |
+| PKT_COUNT | 4 bytes     | Packet counter (big-endian)    |
+| Padding   | variable    | Random bytes up to `--payload` |
 
-## Prérequis
+### Available Options
 
-- Rust (édition 2021 ou supérieure)
-- Target de cross-compilation installée :
-
-```bash
-  rustup target add aarch64-unknown-linux-gnu
-```
-- Un Raspberry Pi accessible en SSH
-
-## Cross-compilation et déploiement
-
-La compilation se fait sur PC en ciblant l'architecture ARM64 du Raspberry Pi :
-
-```bash
-cross build --release --target aarch64-unknown-linux-gnu
-```
-
-Le binaire généré se trouve dans :
-
-```
-target/aarch64-unknown-linux-gnu/release/phy_dev
-```
-
-Transfert vers le Raspberry Pi via `scp` :
-
-```bash
-scp target/aarch64-unknown-linux-gnu/release/phy_dev utilisateur@IP_DU_PI:/chemin/destination/
-```
-
-## Exécution sur le Raspberry Pi
-
-```bash
-ssh utilisateur@IP_DU_PI
-cd /chemin/destination/
-./phy_dev [OPTIONS]
-```
-
-## Options disponibles
-
-| Option             | Description                          | Défaut      |
+| Option             | Description                          | Default     |
 |--------------------|--------------------------------------|-------------|
 | `--sf <7-12>`      | Spreading Factor                     | `7`         |
-| `--freq <Hz>`      | Fréquence en Hz                      | `868100000` |
-| `--power <2-17>`   | Puissance TX en dBm                  | `14`        |
-| `--payload <1-255>`| Taille du payload en octets          | `12`        |
-| `--wait <ms>`      | Délai entre chaque paquet en ms      | `41000`     |
-| `--nbpkt <n>`      | Nombre de paquets à envoyer          | `1000`      |
-| `--devid <0-65535>`| Identifiant du device                | `1`         |
-| `--log <fichier>`  | Active les logs CSV                  | désactivé   |
-| `--jammer`         | Mode jammer (wait=0, boucle infinie) | désactivé   |
+| `--freq <Hz>`      | Frequency in Hz                      | `868100000` |
+| `--power <2-17>`   | TX power in dBm                      | `14`        |
+| `--payload <1-255>`| Payload size in bytes                | `12`        |
+| `--wait <ms>`      | Delay between packets (ms)           | `41000`     |
+| `--nbpkt <n>`      | Number of packets to send            | `1000`      |
+| `--devid <0-65535>`| Device identifier                    | `1`         |
+| `--log <file>`     | Enable CSV logging                   | disabled    |
+| `--jammer`         | Jammer mode (wait=0, infinite loop)  | disabled    |
+| `--down`           | Downchirp generation/reception       | disabled    |
+| `--rx`             | Continuous reception mode            | disabled    |
 
-## Exemples
+### Run examples
 
 ```text
-# Envoi standard : 100 paquets, SF7, 868.1 MHz
-./phy_dev --nbpkt 100
+# Standard transmission: 100 packets, SF7, 868.1 MHz
+./lora_phy --nbpkt 100
 
-# Test avec log CSV et device ID personnalisé
-./phy_dev --sf 9 --nbpkt 500 --devid 2 --log test_sf9.csv
+# Test with CSV logging and custom device ID
+./lora_phy --sf 9 --nbpkt 500 --devid 2 --log test_sf9.csv
 
-# Mode jammer
-./phy_dev --jammer --sf 7 --power 17
+# Jammer mode
+./lora_phy --jammer --sf 7 --power 17
 ```
 
+## Authors
 
-## Auteur des modifications
+Alessandro Aimi <alessandro.aimi@unibo.it>, Olivier Maire <olivier.maire2.auditeur@lecnam.net>
 
-Oliver791
+## Copyrights
 
-## Licence
-
-Voir la licence du projet original : [MMw-Unibo/CLUES](https://github.com/MMw-Unibo/CLUES)
-
+CNAM 2026

@@ -13,379 +13,199 @@
 // limitations under the License.
 //
 
-// Simple HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
+mod error;
+mod hal;
+mod ral;
+
+pub use error::Error;
+pub use ral::defs::*;
+
+// HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
 //
 // Sources:
 //  - [https://github.com/dragino/rpi-lora-tranceiver.git]
 //  - [SX1276/7/8/9 Datasheet Rev.7]
 //
 
-pub mod opcodes;
+use std::time::Duration;
 
-use opcodes::*;
-use rppal::{gpio, spi};
-use std::fmt;
-use std::{thread::sleep, time::Duration};
+use hal::drpi::RpiHal;
+use ral::{Ral, sx1276::Sx1276Ral};
 
-type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
 
-/////////////////////////////
-//                         //
-// Configure these values! //
-//                         //
-/////////////////////////////
+pub const LORAWAN_PRIVATE_SYNC_WORD: u8 = 0x12;
+pub const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
 
-const SX1276_VERSION: u8 = 0x12;
+/// see, Semtech AN1200.13
+pub fn compute_time_on_air(
+    sf: SpreadingFactor,
+    bw: Bandwidth,
+    cr: CodingRate,
+    low_data_rate_optimize: bool,
+    preamble_len_in_symb: u16,
+    pld_len_in_bytes: u8,
+    implicit_header: bool,
+    crc_on: bool,
+) -> Duration {
+    let sf = sf as u8;
+    let bw: u32 = bw.into();
+    let n_preamble = preamble_len_in_symb;
 
-// SX1276 - Raspberry Pi connections (BCM GPIO pin numbers)
-const NSS: u8 = 25;
-const DIO0: u8 = 4;
-const RST: u8 = 17;
+    let t_sym = (1u64 << sf) as f64 / bw as f64;
 
-// #############################################
-// #############################################
-//
+    let pl = pld_len_in_bytes;
+    let cr = cr as u8;
 
-#[derive(Debug)]
-pub enum Error {
-    Spi(spi::Error),
-    Gpio(gpio::Error),
-    OpCode(opcodes::Error),
-    UnknownTransceiver,
-    PayloadCrcError,
-    PayloadLenOver255,
-    TxTimeout,
+    let ih: f64 = implicit_header.into();
+    let de: f64 = low_data_rate_optimize.into();
+    let crc: f64 = crc_on.into();
+
+    let numerator = 8.0 * pl as f64 - 4.0 * sf as f64 + 28.0 + 16.0 * crc - 20.0 * ih;
+    let denominator = 4.0 * (sf as f64 - 2.0 * de);
+    let n_payload_symb = 8.0 + f64::max((numerator / denominator).ceil() * (cr as f64 + 4.0), 0.0);
+
+    let t_preamble = (n_preamble as f64 + 4.25) * t_sym;
+    let t_payload = n_payload_symb * t_sym;
+
+    Duration::from_secs_f64(t_preamble + t_payload)
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Error::Spi(ref err) => write!(f, "SPI error: {err}"),
-            Error::Gpio(ref err) => write!(f, "GPIO error: {err}"),
-            Error::OpCode(ref err) => write!(f, "OpCode error: {err}"),
-            Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
-            Error::PayloadCrcError => write!(f, "CRC error during Rx"),
-            Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
-            Error::TxTimeout => write!(f, "TX timeout: TxDone not received."),
+pub struct LoraModem {
+    ral: Sx1276Ral<RpiHal>,
+}
+
+impl LoraModem {
+    pub fn init() -> Result<Self> {
+        let hal = RpiHal::init(false)?;
+
+        let mut ral = Sx1276Ral::new(hal);
+        ral.reset()?;
+        ral.init()?;
+        ral.set_sleep()?;
+
+        Ok(LoraModem { ral })
+    }
+
+    /// blocking 1:1 replica of the SWL2001 MAC layer TX function
+    pub fn lr1_stack_mac_tx_lora(&mut self, params: Params, data: &[u8]) -> Result<()> {
+        if data.len() > 255 {
+            return Err(Error::PayloadLenOver255);
         }
+
+        self.ral.setup_lora(params)?;
+        self.ral.set_dio_irq_params(vec![IrqFlag::TxDone])?;
+        self.ral.set_pkt_payload(data)?;
+        self.ral.set_tx()?;
+
+        let timeout = compute_time_on_air(
+            params.mod_params.sf,
+            params.mod_params.bw,
+            params.mod_params.cr,
+            params.mod_params.low_data_rate_optimize,
+            params.pkt_params.preamble_len_in_symb,
+            params.pkt_params.pld_len_in_bytes,
+            params.pkt_params.implicit_header,
+            params.pkt_params.crc_on,
+        ) + Duration::from_millis(10);
+        let out = if let Some(outcome) = self.ral.poll_interrupts(false, Some(timeout))? {
+            match outcome {
+                ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
+            }
+        } else {
+            Err(Error::NoOutcome)
+        };
+
+        self.ral.set_sleep()?;
+        out
+    }
+
+    /// blocking 1:1 replica of the SWL2001 MAC layer RX function
+    pub fn lr1_stack_mac_rx_lora(&mut self, params: Params, rx_type: RxType) -> Result<Vec<u8>> {
+        let timeout = match rx_type {
+            RxType::TimeoutMs(t) => Some(Duration::from_millis(t.into())),
+            _ => None,
+        };
+
+        self.ral.setup_lora(params)?;
+        self.ral.set_dio_irq_params(vec![
+            IrqFlag::RxDone,
+            IrqFlag::RxTimeout,
+            IrqFlag::PayloadCrcError,
+        ])?;
+        self.ral.set_rx(rx_type)?;
+
+        let out = if let Some(outcome) = self.ral.poll_interrupts(false, timeout)? {
+            match outcome {
+                ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
+                ral::IrqOutcome::RxTimeout => Err(Error::RxTimeout),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                _ => Err(Error::UnexpectedOutcome(outcome)),
+            }
+        } else {
+            Err(Error::NoOutcome)
+        };
+
+        self.ral.set_sleep()?;
+        out
     }
 }
 
-pub struct Reception {
-    pub data: Vec<u8>,
-    pub rss: i32,
-    pub snr: i32,
+pub struct LoraDevice {
+    ral: Sx1276Ral<RpiHal>,
 }
 
-pub struct Lora {
-    nss: gpio::OutputPin,
-    dio0: gpio::InputPin,
-    rst: gpio::OutputPin,
-    spi: spi::Spi,
-}
+impl LoraDevice {
+    pub fn init(params: Params, boost: bool) -> Result<Self> {
+        let hal = RpiHal::init(boost)?;
 
-impl Lora {
-    pub fn new(configs: Configs) -> Result<Lora> {
-        // PowerOn-Reset SPI access prevention
-        sleep(Duration::from_millis(10));
+        let mut ral = Sx1276Ral::new(hal);
+        ral.reset()?;
+        ral.init()?;
+        ral.set_sleep()?;
 
-        // Get the necessary GPIO pins handles
-        let gpio = gpio::Gpio::new().map_err(Error::Gpio)?;
-        let nss = gpio.get(NSS).map_err(Error::Gpio)?.into_output();
-        let dio0 = gpio.get(DIO0).map_err(Error::Gpio)?.into_input();
-        let rst = gpio.get(RST).map_err(Error::Gpio)?.into_output();
+        // config tx params once for faster consecutive txs/rxs
+        ral.setup_lora(params)?;
 
-        // Get the SPI interface handle
-        let spi = spi::Spi::new(
-            spi::Bus::Spi0,
-            spi::SlaveSelect::Ss0,
-            500000,
-            spi::Mode::Mode0,
-        )
-        .map_err(Error::Spi)?;
-
-        Lora {
-            nss,
-            rst,
-            dio0,
-            spi,
-        }
-        .init(configs)
+        Ok(LoraDevice { ral })
     }
 
-    pub fn transmit(&mut self, payload: &[u8]) -> Result<usize> {
+    pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<()> {
         if payload.len() > 255 {
             return Err(Error::PayloadLenOver255);
         }
 
-        self.single_write(
-            Reg::DioMapping1,
-            DioMapping1 {
-                dio0_mapping: Dio0::TxDone,
-                dio1_mapping: Dio1::Nop,
-                dio2_mapping: Dio2::Nop,
-                dio3_mapping: Dio3::CadDone,
+        self.ral.set_dio_irq_params(vec![IrqFlag::TxDone])?;
+        self.ral.set_pkt_payload(payload)?;
+        self.ral.set_tx()?;
+
+        if let Some(outcome) = self.ral.poll_interrupts(false, Some(timeout))? {
+            match outcome {
+                ral::IrqOutcome::TxDone => Ok(()), // Tx finished correctly.
+                _ => Err(Error::UnexpectedOutcome(outcome)),
             }
-            .serialize(),
-        )?;
-
-        // clear all radio IRQ flags
-        self.single_write(Reg::IrqFlags, 0xFF)?;
-        // mask all IRQs but TxDone
-        self.single_write(Reg::IrqFlagsMask, !(IrqFlag::TxDone as u8))?;
-
-        // initialize the payload size and address pointers
-        self.single_write(Reg::FifoTxBaseAddr, 0x00)?;
-        self.single_write(Reg::FifoAddrPtr, 0x00)?;
-        self.single_write(Reg::PayloadLength, payload.len() as u8)?;
-
-        // download buffer to the radio FIFO
-        let len = self.fifo_write(payload)?;
-        // now we actually start the transmission
-        self.op_mode(Mode::Tx)?;
-
-        Ok(len)
-    }
-
-    pub fn try_receive(&mut self) -> Result<Option<Reception>> {
-        if self.dio0.is_low() {
-            return Ok(None);
-        }
-
-        let data = self.receive_bytes()?;
-
-        let snr = {
-            let reg_value = self.single_read(Reg::PktSnrValue)?;
-            if reg_value & 0x80 != 0 {
-                // The SNR sign bit is 1
-                // Invert and divide by 4
-                -((!reg_value + 1 >> 2) as i32)
-            } else {
-                // Divide by 4
-                (reg_value >> 2) as i32
-            }
-        };
-
-        let rss = {
-            const CORRECTION: i32 = -157;
-            let rssi = CORRECTION + self.single_read(Reg::PktRssiValue)? as i32;
-            if snr < 0 {
-                rssi + snr / 4
-            } else {
-                rssi
-            }
-        };
-
-        Ok(Some(Reception { data, snr, rss }))
-    }
-
-    pub fn op_mode_lora(&mut self) -> Result<()> {
-        // This also forces sleep mode ?
-        // TBD: sx1276 high freq
-        self.single_write(
-            Reg::OpMode,
-            OpMode {
-                long_range_mode: true,
-                access_shared_reg: false,
-                low_frequency_mode_on: true,
-                mode: Mode::Sleep,
-            }
-            .serialize(),
-        )
-    }
-
-    pub fn op_mode(&mut self, mode: Mode) -> Result<()> {
-        // Overwrite mode and keep other fields as is
-        let mut op_mode = OpMode::deserialize(self.single_read(Reg::OpMode)?);
-        op_mode.mode = mode;
-        self.single_write(Reg::OpMode, op_mode.serialize())
-    }
-
-    pub fn config_pa_ramp_time(&mut self, time: PaRampTime) -> Result<()> {
-        // PA: power amplification, PA ramp: rise/fall time of PA ramp up/down
-        let mut pa_ramp = PaRamp::deserialize(self.single_read(Reg::PaRamp)?);
-        pa_ramp.time = time;
-        self.single_write(Reg::PaRamp, pa_ramp.serialize())
-    }
-
-    // Set PA config (2-17 dBm using PA_BOOST)
-    // Docs seem to indicate that 17 pw == lowest (2 dBm), 2 pw == highest (17 dBm)
-    pub fn config_power(&mut self, pw: u8) -> Result<()> {
-        self.single_write(
-            Reg::PaConfig,
-            PaConfig {
-                pa_select_boost: true,
-                max_power: 0x00,
-                output_power: (if pw < 2 {
-                    0
-                } else if pw > 17 {
-                    15
-                } else {
-                    pw - 2
-                }) as u8,
-            }
-            .serialize()
-            .map_err(Error::OpCode)?,
-        )
-    }
-
-    fn init(mut self, configs: Configs) -> Result<Lora> {
-        // Manual reset of the chip
-        self.rst.set_low();
-        sleep(Duration::from_micros(101));
-        self.rst.set_high();
-        sleep(Duration::from_millis(5));
-
-        // Check SoC
-        if self.single_read(Reg::Version)? == SX1276_VERSION {
-            println!("init: SX1276 detected, starting.");
         } else {
-            return Err(Error::UnknownTransceiver);
+            Err(Error::NoOutcome)
         }
-
-        self.op_mode(Mode::Sleep)?;
-
-        let c = configs;
-
-        self.single_write(Reg::SyncWord, c.sync_word)?;
-
-        let frf = c.frf.serialize().map_err(Error::OpCode)?;
-        self.single_write(Reg::FrfMsb, frf.0)?;
-        self.single_write(Reg::FrfMid, frf.1)?;
-        self.single_write(Reg::FrfLsb, frf.2)?;
-
-        self.single_write(Reg::ModemConfig1, c.modem_config1.serialize())?;
-        self.single_write(
-            Reg::ModemConfig2,
-            c.modem_config2.serialize().map_err(Error::OpCode)?,
-        )?;
-        self.single_write(Reg::ModemConfig3, c.modem_config3.serialize())?;
-
-        // Reception window length (preamble detection) in num of symb
-        // (only useful in single reception op mode?)
-        self.single_write(Reg::SymbTimeoutLsb, c.symb_timeout_lsb)?;
-
-        // Enables dropping bad packets (e.g. if too long)
-        self.single_write(Reg::MaxPayloadLength, c.max_payload)?;
-        // period in symb between freq. hops (disable)
-        self.single_write(Reg::HopPeriod, 0x00)?;
-
-        // Set the initial SPI FIFO addr to the FIFO memory base addr
-        self.copy_reg(Reg::FifoRxBaseAddr, Reg::FifoAddrPtr)?;
-
-        // LnaGain future value may be controlled by AgcAuto
-        self.single_write(Reg::Lna, c.lna.serialize())?;
-
-        self.op_mode_lora()?;
-        self.op_mode(Mode::Stdby)?; // enter standby mode (required for FIFO loading))
-
-        Ok(self)
     }
 
-    fn receive_bytes(&mut self) -> Result<Vec<u8>> {
-        // clear rxDone
-        self.single_write(Reg::IrqFlags, IrqFlag::RxDone as u8)?;
+    pub fn receive_blocking(&mut self) -> Result<Vec<u8>> {
+        self.ral.set_dio_irq_params(vec![
+            IrqFlag::RxDone,
+            IrqFlag::RxTimeout,
+            IrqFlag::PayloadCrcError,
+        ])?;
+        self.ral.set_rx(RxType::Continuous)?;
 
-        let irq_flags = self.single_read(Reg::IrqFlags)?;
-
-        // Check CRC
-        if irq_flags & IrqFlag::PayloadCrcError as u8 != 0 {
-            self.single_write(Reg::IrqFlags, IrqFlag::PayloadCrcError as u8)?;
-            return Err(Error::PayloadCrcError);
-        }
-
-        let fifo_rx_current_addr = self.single_read(Reg::FifoRxCurrentAddr)?;
-        self.single_write(Reg::FifoAddrPtr, fifo_rx_current_addr)?;
-
-        let rx_nb_bytes = self.single_read(Reg::RxNbBytes)?;
-        self.fifo_read(rx_nb_bytes)
-    }
-
-    fn copy_reg(&mut self, source: Reg, dest: Reg) -> Result<()> {
-        let value = self.single_read(source)?;
-        self.single_write(dest, value)
-    }
-
-    // FIFO read, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn fifo_read(&mut self, len: u8) -> Result<Vec<u8>> {
-        self.burst_read(Reg::Fifo, len)
-    }
-
-    // FIFO read, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn fifo_write(&mut self, values: &[u8]) -> Result<usize> {
-        self.burst_write(Reg::Fifo, values)
-    }
-
-    // SINGLE read, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn single_read(&mut self, addr: Reg) -> Result<u8> {
-        Ok(self.burst_read(addr, 1)?[0])
-    }
-
-    // SINGLE write, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn single_write(&mut self, addr: Reg, value: u8) -> Result<()> {
-        self.burst_write(addr, &[value])?;
-        Ok(())
-    }
-
-    // BURST read, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn burst_read(&mut self, addr: Reg, len: u8) -> Result<Vec<u8>> {
-        let mut read_buffer = vec![0u8; 1 + len as usize]; // Instantiate empty buffer
-        let mut write_buffer = vec![0x7F & addr as u8]; // read: first bit 0
-        write_buffer.extend(vec![0u8; read_buffer.len()].iter()); // match len
-        self.transfer(&mut read_buffer, &write_buffer)?;
-        Ok(read_buffer[1..].to_vec())
-    }
-
-    // BURST write, see [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn burst_write(&mut self, addr: Reg, values: &[u8]) -> Result<usize> {
-        let mut write_buffer = vec![0x80 | addr as u8]; // write: first bit 1
-        write_buffer.extend(values.iter()); // append values to write
-        let mut read_buffer = vec![0u8; write_buffer.len()]; // match len
-        self.transfer(&mut read_buffer, &write_buffer)
-    }
-
-    // This is a generic full-duplex BURST access to the SPI interface
-    // as defined in [SX1276/7/8/9 Datasheet Rev.7, Sec. 4.3]
-    fn transfer(&mut self, read_buffer: &mut [u8], write_buffer: &[u8]) -> Result<usize> {
-        self.nss.set_low();
-        let result = self
-            .spi
-            .transfer(read_buffer, write_buffer)
-            .map_err(Error::Spi);
-        self.nss.set_high();
-        result
-    }
-
-    /// Transmission bloquante : envoie le payload et attend que TxDone
-    /// soit signalé sur DIO0, puis repasse en Standby.
-    /// Retourne le nombre d'octets envoyés, ou Err en cas de timeout.
-    // voir transmit_blocking dans lora/src/lib.rs
-
-    pub fn transmit_blocking(&mut self, payload: &[u8], timeout: Duration) -> Result<usize> {
-        let len = self.transmit(payload)?;
-
-        // Attendre que DIO0 passe HIGH (= TxDone, configuré dans transmit())
-        let start = std::time::Instant::now();
-        while self.dio0.is_low() {
-            if start.elapsed() > timeout {
-                // Timeout : forcer le retour en Standby et nettoyer
-                self.op_mode(Mode::Stdby)?;
-                self.single_write(Reg::IrqFlags, 0xFF)?;
-                return Err(Error::TxTimeout);
+        if let Some(outcome) = self.ral.poll_interrupts(false, None)? {
+            match outcome {
+                ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
+                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                _ => Err(Error::UnexpectedOutcome(outcome)),
             }
-            sleep(Duration::from_micros(500));
+        } else {
+            Err(Error::NoOutcome)
         }
-
-        // TxDone reçu — acquitter les flags et repasser en Standby
-        self.single_write(Reg::IrqFlags, 0xFF)?;
-        self.op_mode(Mode::Stdby)?;
-
-        Ok(len)
-    }  
+    }
 }
-
-
-
-pub fn init_sender() {}
-
-pub fn init_receiver() {}
