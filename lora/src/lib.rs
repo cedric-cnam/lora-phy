@@ -17,7 +17,6 @@ mod error;
 mod hal;
 mod ral;
 
-pub use error::Error;
 pub use ral::defs::*;
 
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
@@ -32,7 +31,8 @@ use std::time::Duration;
 use hal::drpi::RpiHal;
 use ral::{Ral, sx1276::Sx1276Ral};
 
-pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
+pub type Error = error::Error<RpiHal, Sx1276Ral<RpiHal>>;
+type Result<T> = std::result::Result<T, Error>;
 
 pub const LORAWAN_PRIVATE_SYNC_WORD: u8 = 0x12;
 pub const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
