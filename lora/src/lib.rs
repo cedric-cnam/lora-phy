@@ -140,7 +140,7 @@ impl LoraModem {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
                 ral::IrqOutcome::RxTimeout => Err(Error::RxTimeout),
-                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::PayloadCrc),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {
@@ -201,7 +201,7 @@ impl LoraDevice {
         if let Some(outcome) = self.ral.poll_interrupts(false, None)? {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
-                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::PayloadCrc),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {

@@ -60,7 +60,7 @@ impl<T: hal::Hal> Sx1276Hal<T> {
     }
 
     pub fn get_dio_1_pin_state(&mut self) -> Result<u8, T::Error> {
-        Ok(self.0.gpio_get_value(T::DIO_1)?)
+        self.0.gpio_get_value(T::DIO_1)
     }
 
     pub fn dio_irq_attach(&mut self) -> Result<(), T::Error> {
@@ -76,6 +76,6 @@ impl<T: hal::Hal> Sx1276Hal<T> {
         reset_pending: bool,
         timeout: Option<time::Duration>,
     ) -> Result<Option<u8>, T::Error> {
-        Ok(self.0.poll_interrupts(reset_pending, timeout)?)
+        self.0.poll_interrupts(reset_pending, timeout)
     }
 }

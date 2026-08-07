@@ -146,8 +146,7 @@ where
     }
 
     fn clear_lora_irq_status(&mut self, flags: &[IrqFlag]) -> Result<(), Error<T>> {
-        let flags: Vec<IrqFlag> = flags.iter().cloned().collect();
-        self.write_register(RegIrqFlags::from(flags))
+        self.write_register(RegIrqFlags::from(flags.to_vec()))
     }
 
     fn get_lora_irq_status(&mut self) -> Result<RegIrqFlags, Error<T>> {
@@ -156,7 +155,7 @@ where
 
     fn get_and_clear_lora_irq_status(&mut self) -> Result<RegIrqFlags, Error<T>> {
         let irq_mask: RegIrqFlags = self.read_register()?;
-        if Vec::<IrqFlag>::from(irq_mask).len() != 0 {
+        if !Vec::<IrqFlag>::from(irq_mask).is_empty() {
             self.write_register(irq_mask)?;
         }
         Ok(irq_mask)
@@ -748,7 +747,7 @@ where
     }
 }
 
-fn dio_1_irq_lora_handler<T: Hal>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+fn dio_1_irq_lora_handler<T>(ral: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
 where
     T: Hal,
     Error<T>: From<T::Error>,
@@ -767,7 +766,7 @@ where
     }
 }
 
-fn dio_2_irq_lora_handler<T: Hal>(_: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
+fn dio_2_irq_lora_handler<T>(_: &mut Sx1276Ral<T>) -> Result<Option<IrqOutcome>, Error<T>>
 where
     T: Hal,
     Error<T>: From<T::Error>,
