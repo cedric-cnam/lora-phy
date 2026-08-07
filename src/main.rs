@@ -345,7 +345,7 @@ fn periodic_send(config: CliOptions) -> Result<()> {
     loop {
         if !config.jammer && pkt_count >= config.nb_pkt {
             println!(
-                "==> {} packets sent ({} tries), stopping.",
+                "==> {} packets sent ({} errors), stopping.",
                 config.nb_pkt, tx_fail_count
             );
             break Ok(());
@@ -373,11 +373,11 @@ fn periodic_send(config: CliOptions) -> Result<()> {
         };
 
         println!(
-            "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:>5}ms | {}",
+            "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:?} | {}",
             pkt_count,
             timestamp,
             config.dev_id,
-            tx_duration.as_millis(),
+            tx_duration,
             status
         );
 
