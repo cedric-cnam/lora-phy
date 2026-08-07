@@ -145,9 +145,9 @@ fn parse_args() -> CliOptions {
         T: std::str::FromStr,
         T::Err: std::fmt::Debug,
     {
-        v.expect(&format!("{k} value not found"))
+        v.unwrap_or_else(|| panic!("{k} value not found"))
             .parse()
-            .expect(&format!("invalid {k} value"))
+            .unwrap_or_else(|_| panic!("invalid {k} value"))
     }
 
     while let Some(arg) = args.next() {
@@ -169,7 +169,7 @@ fn parse_args() -> CliOptions {
                 std::process::exit(0);
             }
             other => {
-                eprintln!("Unknown option: {}", other);
+                eprintln!("Unknown option: {other}");
                 print_usage();
                 std::process::exit(1);
             }
@@ -186,7 +186,7 @@ fn parse_args() -> CliOptions {
             "WARN: payload ({} B) < header ({} B) : header will be truncated!",
             config.payload_len, HEADER_LEN
         );
-        eprintln!("  Minimum recommended: --payload {}", HEADER_LEN);
+        eprintln!("  Minimum recommended: --payload {HEADER_LEN}");
     }
 
     config
@@ -232,7 +232,7 @@ fn continuous_receive(config: CliOptions) -> Result<()> {
     println!(
         "  SF{}  |  {:.3} MHz  |  BW=125kHz  |  CR=4/5",
         config.sf,
-        config.freq as f64 / 1e6,
+        f64::from(config.freq) / 1e6,
     );
     println!("------------------------------------------");
 
@@ -290,11 +290,11 @@ fn periodic_send(config: CliOptions) -> Result<()> {
     println!(
         "  SF{}  |  {:.3} MHz  |  {}dBm  |  {}B payload",
         config.sf,
-        config.freq as f64 / 1e6,
+        f64::from(config.freq) / 1e6,
         config.power,
         config.payload_len
     );
-    println!("  BW=125kHz  |  CR=4/5  |  sync={SYNC_WORD:#04X}  |  CRC=on",);
+    println!("  BW=125kHz  |  CR=4/5  |  sync={SYNC_WORD:#04X}  |  CRC=on");
     println!(
         "  DEV_ID={:#06X}  |  MAGIC=0x{:02X}{:02X}",
         config.dev_id, MAGIC[0], MAGIC[1]
@@ -309,7 +309,7 @@ fn periodic_send(config: CliOptions) -> Result<()> {
         println!("  Stopping {} packets", config.nb_pkt);
     }
     match &config.log_file {
-        Some(f) => println!("  Log: {}", f),
+        Some(f) => println!("  Log: {f}"),
         None => println!("  Log: disabled"),
     }
     println!(
@@ -326,15 +326,15 @@ fn periodic_send(config: CliOptions) -> Result<()> {
             .open(path)
             .expect("Unable to open log file")
     });
-    if let Some(ref mut f) = file {
-        if f.metadata().map(|m| m.len() == 0).unwrap_or(true) {
-            writeln!(
-                f,
-                "event,timestamp,dev_id,pkt_count,sf,power_dbm,freq_hz,\
+    if let Some(ref mut f) = file
+        && f.metadata().map_or(true, |m| m.len() == 0)
+    {
+        writeln!(
+            f,
+            "event,timestamp,dev_id,pkt_count,sf,power_dbm,freq_hz,\
                  payload_len,toa_ms,tx_duration_ms,status,payload_hex"
-            )
-            .unwrap();
-        }
+        )
+        .unwrap();
     }
 
     // -- TX loop --
@@ -366,7 +366,7 @@ fn periodic_send(config: CliOptions) -> Result<()> {
         let status = match &tx_result {
             Ok(()) => "OK",
             Err(e) => {
-                eprintln!("  WARN pkt #{}: {}", pkt_count, e);
+                eprintln!("  WARN pkt #{pkt_count}: {e}");
                 tx_fail_count += 1;
                 "FAIL"
             }
@@ -374,16 +374,12 @@ fn periodic_send(config: CliOptions) -> Result<()> {
 
         println!(
             "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:?} | {}",
-            pkt_count,
-            timestamp,
-            config.dev_id,
-            tx_duration,
-            status
+            pkt_count, timestamp, config.dev_id, tx_duration, status
         );
 
         // Log CSV
         if let Some(ref mut f) = file {
-            let hex: String = payload.iter().map(|b| format!("{:02X}", b)).collect();
+            let hex: String = payload.iter().map(|b| format!("{b:02X}")).collect();
             writeln!(
                 f,
                 "TX,{},0x{:04X},{},{},{},{},{},{},{},{},{}",
@@ -405,7 +401,7 @@ fn periodic_send(config: CliOptions) -> Result<()> {
 
         // Inter-packet delay AFTER TxDone confirmation
         if config.wait > tx_duration {
-            std::thread::sleep(config.wait - tx_duration);
+            std::thread::sleep(config.wait.checked_sub(tx_duration).unwrap());
         }
     }
 }
