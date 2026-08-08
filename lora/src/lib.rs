@@ -38,6 +38,7 @@ pub const LORAWAN_PRIVATE_SYNC_WORD: u8 = 0x12;
 pub const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
 
 /// see, Semtech AN1200.13
+#[allow(clippy::too_many_arguments)]
 pub fn compute_time_on_air(
     sf: SpreadingFactor,
     bw: Bandwidth,

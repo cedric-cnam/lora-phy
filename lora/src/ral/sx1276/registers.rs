@@ -13,6 +13,8 @@
 // limitations under the License.
 //
 
+#![allow(dead_code, clippy::identity_op, clippy::unnecessary_cast)]
+
 use std::fmt;
 
 use super::defs::*;

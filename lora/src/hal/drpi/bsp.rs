@@ -24,6 +24,7 @@ use super::Hal;
 // Board Support Package for the SX127x-specific RAL
 
 enum MbedShield {
+    #[allow(dead_code)]
     SX1276MB1LAS,
     SX1276MB1MAS,
 }
@@ -65,7 +66,9 @@ impl DraginoHat {
         // SX1276MB1LAS: in EU868 caps pwr values between 5 and 20
         // SX1276MB1MAS: always caps pwr values between -4 and 15
         let chip_output_pwr_in_dbm = {
-            let power = system_output_pwr_in_dbm + 0; // power offset?
+            let board_tx_pwr_offset_db = 0i8; // radio_utilities_get_tx_power_offset();
+
+            let power = system_output_pwr_in_dbm + board_tx_pwr_offset_db;
 
             let (min, max) = match pa_cfg.pa_select {
                 PaSelect::PaBoost => {

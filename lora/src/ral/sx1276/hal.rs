@@ -28,6 +28,7 @@ const SX1276_VERSION_1B: u8 = 0x12;
 pub struct Sx1276Hal<T>(pub T);
 
 impl<T: hal::Hal> Sx1276Hal<T> {
+    #[allow(dead_code)]
     fn version() -> u8 {
         SX1276_VERSION_1B
     }
