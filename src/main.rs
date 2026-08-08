@@ -23,8 +23,6 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use rand::RngExt;
 
-use lora::{self, LoraDevice};
-
 use cli::{CliOptions, Mode};
 use error::Error;
 
@@ -113,15 +111,15 @@ fn continuous_receive(config: &CliOptions) -> Result<()> {
         symb_nb_timeout: 0,
     };
 
-    let mut lora = LoraDevice::init(rx_params, false)?;
+    let mut lora = lora::LoraDevice::init(rx_params, false)?;
 
     log::display_rx_config(config);
 
     loop {
         // Blocking reception
-        let rx_result = lora.receive_blocking();
+        let rx_result: Result<Vec<u8>> = lora.receive_blocking().map_err(Error::LoraError);
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
-        println!("{timestamp} - RX: {rx_result:X?}");
+        log::display_rx_result(&rx_result, &timestamp);
     }
 }
 
@@ -161,10 +159,10 @@ fn periodic_send(config: &CliOptions) -> Result<()> {
         .saturating_add(Duration::from_millis(100));
 
     // -- Init radio - no join, no LoRaWAN, direct PHY --
-    let mut lora = LoraDevice::init(tx_params, config.boost)?;
+    let mut lora = lora::LoraDevice::init(tx_params, config.boost)?;
 
     // -- Display --
-    log::display_tx_config(config, &toa, &tx_timeout);
+    log::display_tx_config(config, &toa);
 
     // -- CSV file --
     let mut logger = log::Logger::new(config.log_file.as_deref());
@@ -192,7 +190,9 @@ fn periodic_send(config: &CliOptions) -> Result<()> {
 
         // Blocking transmission (wait TxDone on DIO0)
         let tx_start = Instant::now();
-        let tx_result = lora.transmit_blocking(&payload, tx_timeout);
+        let tx_result = lora
+            .transmit_blocking(&payload, tx_timeout)
+            .map_err(Error::LoraError);
         let tx_duration = tx_start.elapsed();
 
         let status = match &tx_result {

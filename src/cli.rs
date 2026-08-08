@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{HEADER_LEN, Result};
+use super::Result;
 
 const DEFAULT_SF: u8 = 7;
 const DEFAULT_FREQ: u32 = 868_100_000;
@@ -121,15 +121,6 @@ pub fn parse_args() -> Result<Option<CliOptions>> {
 
     if matches!(config.mode, Mode::ContinuousJamming) {
         config.wait = Duration::ZERO;
-    }
-
-    // Notice user if the payload len is too small to fully contain the header
-    if config.payload_len < HEADER_LEN {
-        eprintln!(
-            "WARN: payload ({} B) < header ({} B) : header will be truncated!",
-            config.payload_len, HEADER_LEN
-        );
-        eprintln!("  Minimum recommended: --payload {HEADER_LEN}");
     }
 
     Ok(Some(config))

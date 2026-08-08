@@ -1,66 +1,80 @@
 use std::io::Write;
 use std::time::Duration;
 
-use super::{CliOptions, MAGIC, Mode, SYNC_WORD};
+use super::{CliOptions, HEADER_LEN, MAGIC, Mode, Result, SYNC_WORD};
 
-pub fn display_tx_config(config: &CliOptions, toa: &Duration, tx_timeout: &Duration) {
-    println!(".------------------------------------.");
-    println!("|  lora_phy - TX LoRa PHY (no join)  |");
-    println!("'------------------------------------'");
-    if matches!(config.mode, Mode::ContinuousJamming) {
-        println!("  WARN: JAMMER MODE (infinite loop, wait=0)");
+fn payload_to_hex_str(v: &[u8]) -> String {
+    v.iter().fold(String::new(), |mut output, b| {
+        use std::fmt::Write;
+        let _ = write!(output, "{b:02X}");
+        output
+    })
+}
+
+pub fn display_tx_config(config: &CliOptions, toa: &Duration) {
+    println!("\t\t\t.--------------------------.");
+    println!("\t\t\t|  lora_phy - TX LoRa PHY  |");
+    println!("\t\t\t'--------------------------'\n");
+
+    // Notice user if the payload len is too small to fully contain the header
+    if config.payload_len < HEADER_LEN {
+        eprintln!(
+            "WARN: payload ({} B) < header ({} B): header will be truncated!\n      Minimum recommended: --payload {}\n",
+            config.payload_len, HEADER_LEN, HEADER_LEN
+        );
     }
+
+    if matches!(config.mode, Mode::ContinuousJamming) {
+        println!("WARN: JAMMER MODE (infinite loop, wait=0)\n");
+    }
+
     println!(
-        "  SF{}  |  {:.3} MHz  |  {}dBm  |  {}B payload",
-        config.sf,
+        "TX Params:\n\n    | RF={:.3}MHz\t| SF={}\t\t| power={}dBm\t| payload={}B\t|",
         f64::from(config.freq) / 1e6,
+        config.sf,
         config.power,
         config.payload_len
     );
-    println!("  BW=125kHz  |  CR=4/5  |  sync={SYNC_WORD:#04X}  |  CRC=on");
+    println!("    | BW=125kHz\t\t| CR=4/5\t| sync={SYNC_WORD:#04X}\t| CRC=on\t|");
+    println!("    | ToA={:.3?}\t| wait={:?}\t|\n", toa, config.wait);
     println!(
-        "  DEV_ID={:#06X}  |  MAGIC=0x{:02X}{:02X}",
-        config.dev_id, MAGIC[0], MAGIC[1]
-    );
-    println!(
-        "  ToA={:?}  |  timeout={:?}  |  wait={:?}",
-        toa, tx_timeout, config.wait
+        "Payload: [{:X}{:X}][{:04X}][pkt_count_4B][random...]\n",
+        MAGIC[0], MAGIC[1], config.dev_id
     );
     if matches!(config.mode, Mode::PeriodicSend) {
-        println!("  Stopping {} packets", config.nb_pkt);
+        println!("Stopping after {} packets\n", config.nb_pkt);
     }
     match &config.log_file {
-        Some(f) => println!("  Log: {f}"),
-        None => println!("  Log: disabled"),
+        Some(f) => println!("Log: {f}\n"),
+        None => println!("Log: disabled\n"),
     }
-    println!(
-        "  Header: [CAFE][{:04X}][pkt_count_4B][random...]",
-        config.dev_id
-    );
-    println!("------------------------------------------");
+    println!("----------------------------------------------------------------------------");
 }
 
 pub fn display_rx_config(config: &CliOptions) {
-    println!(".--------------------------.");
-    println!("|  lora_phy - RX LoRa PHY  |");
-    println!("'--------------------------'");
+    println!("\t\t\t.--------------------------.");
+    println!("\t\t\t|  lora_phy - RX LoRa PHY  |");
+    println!("\t\t\t'--------------------------'\n");
     println!(
-        "  SF{}  |  {:.3} MHz  |  BW=125kHz  |  CR=4/5",
-        config.sf,
+        "RX Params:\n\n    | freq={:.3}MHz\t| SF={}\t\t| BW=125kHz\t| CR=4/5\t|\n",
         f64::from(config.freq) / 1e6,
+        config.sf
     );
-    println!("------------------------------------------");
+    println!("----------------------------------------------------------------------------");
 }
 
 pub fn display_tx_record(dev_id: u16, tx_record: &TxRecord) {
     println!(
-        "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:?} | {}",
-        tx_record.pkt_count,
-        tx_record.timestamp,
-        dev_id,
-        tx_record.tx_duration,
-        tx_record.status
+        "[pkt #{:>5}] {} | dev=0x{:04X} | TX {:.3?} | {}",
+        tx_record.pkt_count, tx_record.timestamp, dev_id, tx_record.tx_duration, tx_record.status
     );
+}
+
+pub fn display_rx_result(rx_result: &Result<Vec<u8>>, timestamp: &str) {
+    match rx_result {
+        Ok(v) => println!("{timestamp} - RX: {}", payload_to_hex_str(v)),
+        Err(e) => eprintln!("{timestamp} - RX: {e}"),
+    }
 }
 
 pub struct Logger {
@@ -105,14 +119,6 @@ impl Logger {
 
     pub fn log_tx(&mut self, config: &CliOptions, toa: &Duration, tx_record: &TxRecord) {
         if let Some(ref mut w) = self.writer {
-            let hex = tx_record
-                .payload
-                .iter()
-                .fold(String::new(), |mut output, b| {
-                    use std::fmt::Write;
-                    let _ = write!(output, "{b:02X}");
-                    output
-                });
             writeln!(
                 w,
                 "TX,{},0x{:04X},{},{},{},{},{},{},{},{},{}",
@@ -126,7 +132,7 @@ impl Logger {
                 toa.as_millis(),
                 tx_record.tx_duration.as_millis(),
                 tx_record.status,
-                hex
+                payload_to_hex_str(tx_record.payload)
             )
             .unwrap_or_else(|e| eprintln!("Error writing data to log file: {e}"));
         }
