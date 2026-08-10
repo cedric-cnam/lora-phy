@@ -17,7 +17,6 @@ mod error;
 mod hal;
 mod ral;
 
-pub use error::Error;
 pub use ral::defs::*;
 
 // HAL for the Raspberry Pi's Dragino LoRa GPS HAT module
@@ -32,12 +31,14 @@ use std::time::Duration;
 use hal::drpi::RpiHal;
 use ral::{Ral, sx1276::Sx1276Ral};
 
-pub type Result<T> = std::result::Result<T, Error<RpiHal, Sx1276Ral<RpiHal>>>;
+pub type Error = error::Error<RpiHal, Sx1276Ral<RpiHal>>;
+type Result<T> = std::result::Result<T, Error>;
 
 pub const LORAWAN_PRIVATE_SYNC_WORD: u8 = 0x12;
 pub const LORAWAN_PUBLIC_SYNC_WORD: u8 = 0x34;
 
 /// see, Semtech AN1200.13
+#[allow(clippy::too_many_arguments)]
 pub fn compute_time_on_air(
     sf: SpreadingFactor,
     bw: Bandwidth,
@@ -140,7 +141,7 @@ impl LoraModem {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
                 ral::IrqOutcome::RxTimeout => Err(Error::RxTimeout),
-                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::PayloadCrc),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {
@@ -201,7 +202,7 @@ impl LoraDevice {
         if let Some(outcome) = self.ral.poll_interrupts(false, None)? {
             match outcome {
                 ral::IrqOutcome::RxDone(data) => Ok(data), // Rx finished correctly.
-                ral::IrqOutcome::PayloadCrcError => Err(Error::CrcError),
+                ral::IrqOutcome::PayloadCrcError => Err(Error::PayloadCrc),
                 _ => Err(Error::UnexpectedOutcome(outcome)),
             }
         } else {

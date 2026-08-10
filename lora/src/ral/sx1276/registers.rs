@@ -13,6 +13,8 @@
 // limitations under the License.
 //
 
+#![allow(dead_code, clippy::identity_op, clippy::unnecessary_cast)]
+
 use std::fmt;
 
 use super::defs::*;
@@ -298,8 +300,8 @@ impl Register<3> for RegFrf {
     fn encode(&self) -> [u8; 3] {
         // first divide and shift the most significant part of the frequency (everything > 15625 Hz) than
         // shift the reminder before dividing by 15625 and approximate to closest int to minimize precision loss
-        let frf = (self.freq_in_hz / SX127X_PLL_STEP_SCALED << SX127X_PLL_STEP_SHIFT_AMOUNT)
-            + ((self.freq_in_hz % SX127X_PLL_STEP_SCALED << SX127X_PLL_STEP_SHIFT_AMOUNT)
+        let frf = ((self.freq_in_hz / SX127X_PLL_STEP_SCALED) << SX127X_PLL_STEP_SHIFT_AMOUNT)
+            + (((self.freq_in_hz % SX127X_PLL_STEP_SCALED) << SX127X_PLL_STEP_SHIFT_AMOUNT)
                 + (SX127X_PLL_STEP_SCALED >> 1))
                 / SX127X_PLL_STEP_SCALED;
 
@@ -534,7 +536,7 @@ pub enum OcpTrim {
     MA220,
     MA230,
     MA240, // I_max = 240mA for higher register values
-    MAX,
+    Max,
 }
 
 impl OcpTrim {
@@ -568,7 +570,7 @@ impl OcpTrim {
             25 => OcpTrim::MA220,
             26 => OcpTrim::MA230,
             27 => OcpTrim::MA240,
-            _ => OcpTrim::MAX,
+            _ => OcpTrim::Max,
         }
     }
 }
@@ -1500,7 +1502,7 @@ pub enum Dio2 {
 impl Dio2 {
     fn from(value: u8) -> Self {
         match value {
-            0b00 | 0b01 | 0b10 => Dio2::FhssChangeChannel,
+            0b00..=0b10 => Dio2::FhssChangeChannel,
             0b11 => Dio2::Nop,
             _ => unreachable!(),
         }

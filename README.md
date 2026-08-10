@@ -62,17 +62,17 @@ Offset: 0 1 2 3 4 5 6 7 8 ...
 
 | Option             | Description                          | Default     |
 |--------------------|--------------------------------------|-------------|
-| `--sf <7-12>`      | Spreading Factor                     | `7`         |
 | `--freq <Hz>`      | Frequency in Hz                      | `868100000` |
+| `--sf <7-12>`      | Spreading Factor                     | `7`         |
 | `--power <2-17>`   | TX power in dBm                      | `14`        |
 | `--payload <1-255>`| Payload size in bytes                | `12`        |
-| `--wait <ms>`      | Delay between packets (ms)           | `41000`     |
-| `--nbpkt <n>`      | Number of packets to send            | `1000`      |
 | `--devid <0-65535>`| Device identifier                    | `1`         |
-| `--log <file>`     | Enable CSV logging                   | disabled    |
+| `--wait <ms>`      | Delay between packets (ms)           | `5000`      |
+| `--nbpkt <n>`      | Number of packets to send            | `1000`      |
 | `--jammer`         | Jammer mode (wait=0, infinite loop)  | disabled    |
-| `--down`           | Downchirp generation/reception       | disabled    |
 | `--rx`             | Continuous reception mode            | disabled    |
+| `--down`           | Downchirp generation/reception       | disabled    |
+| `--log <file>`     | Enable CSV logging                   | disabled    |
 
 ### Run examples
 

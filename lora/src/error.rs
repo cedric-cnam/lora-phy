@@ -19,29 +19,27 @@ use super::{hal, ral};
 
 #[derive(Debug)]
 pub enum Error<H: hal::Hal, R: ral::Ral<H>> {
-    HalError(H::Error),
-    RalError(R::Error),
+    Hal(H::Error),
+    Ral(R::Error),
     UnknownTransceiver,
-    PayloadCrcError,
     PayloadLenOver255,
     UnexpectedOutcome(ral::IrqOutcome),
     NoOutcome,
     RxTimeout,
-    CrcError,
+    PayloadCrc,
 }
 
 impl<H: hal::Hal, R: ral::Ral<H>> fmt::Display for Error<H, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::HalError(err) => write!(f, "HAL error: {err}"),
-            Error::RalError(err) => write!(f, "RAL error: {err}"),
+            Error::Hal(err) => write!(f, "HAL error: {err}"),
+            Error::Ral(err) => write!(f, "RAL error: {err}"),
             Error::UnknownTransceiver => write!(f, "Unrecognized transceiver."),
-            Error::PayloadCrcError => write!(f, "CRC error during Rx"),
             Error::PayloadLenOver255 => write!(f, "Tx payload length exceeds 255 bytes."),
             Error::UnexpectedOutcome(out) => write!(f, "Unexpected IRQ outcome: {out}"),
             Error::NoOutcome => write!(f, "No IRQ outcome returned"),
             Error::RxTimeout => write!(f, "Reception timeout, no packet detected"),
-            Error::CrcError => write!(f, "Reception error during cyclic redundancy check"),
+            Error::PayloadCrc => write!(f, "Reception error during cyclic redundancy check"),
         }
     }
 }
@@ -53,12 +51,12 @@ use ral::sx1276::{Error as Sx1276Error, Sx1276Ral};
 
 impl From<RpiError> for Error<RpiHal, Sx1276Ral<RpiHal>> {
     fn from(value: RpiError) -> Self {
-        Self::HalError(value)
+        Self::Hal(value)
     }
 }
 
 impl From<Sx1276Error<RpiHal>> for Error<RpiHal, Sx1276Ral<RpiHal>> {
     fn from(value: Sx1276Error<RpiHal>) -> Self {
-        Self::RalError(value)
+        Self::Ral(value)
     }
 }
