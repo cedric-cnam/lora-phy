@@ -158,8 +158,8 @@ fn periodic_send(config: &CliOptions) -> Result<()> {
         .saturating_mul(2)
         .saturating_add(Duration::from_millis(100));
 
-    // -- Init radio - no join, no LoRaWAN, direct PHY --
-    let mut lora = lora::LoraDevice::init(tx_params, config.boost)?;
+    // -- Init radio --
+    let mut lora = lora::LoraDevice::init(tx_params, true)?;
 
     // -- Display --
     log::display_tx_config(config, &toa);

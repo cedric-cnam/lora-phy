@@ -21,7 +21,6 @@ pub struct CliOptions {
     pub sf: u8,
     pub freq: u32,
     pub power: i8,
-    pub boost: bool,
     pub payload_len: u8,
     pub wait: Duration,
     pub nb_pkt: u32,
@@ -37,7 +36,6 @@ impl Default for CliOptions {
             sf: DEFAULT_SF,
             freq: DEFAULT_FREQ,
             power: DEFAULT_POWER,
-            boost: false,
             payload_len: DEFAULT_PAYLOAD_LEN,
             wait: Duration::from_millis(DEFAULT_WAIT_MS),
             nb_pkt: DEFAULT_NBPKT,
@@ -62,17 +60,16 @@ Each payload contains a header [CAFE][DEV_ID][PKT_COUNT] to identify
 the end device on the gateway side.
 
 OPTIONS:
-    --wait <ms>         Wait between TX in ms           (default: {DEFAULT_WAIT_MS})
-    --nbpkt <n>         Stop after n packets            (default: {DEFAULT_NBPKT})
-    --jammer            Continuous jamming mode:   wait=0 (ignored), infinite loop
-    --rx                Continuous reception mode: recv blocking, infinite loop
-    --down              Inverts I/Q for downchirp generation/reception
     --freq <Hz>         Frequency in Hz                 (default: {DEFAULT_FREQ})
     --sf <7..12>        Spreading Factor                (default: {DEFAULT_SF})
-    --power <-4..15>    TX power in dBm                 (default: {DEFAULT_POWER})
-    --boost             Enable TX power <2..17> dBm range
+    --power <2..17>     TX power in dBm                 (default: {DEFAULT_POWER})
     --payload <1..255>  Payload size in bytes           (default: {DEFAULT_PAYLOAD_LEN})
     --devid <0..65535>  Device identifier               (default: {DEFAULT_DEV_ID})
+    --wait <ms>         Wait between TX in ms           (default: {DEFAULT_WAIT_MS})
+    --nbpkt <n>         Stop after n packets            (default: {DEFAULT_NBPKT})
+    --jammer            Jammer mode: wait=0, infinite loop
+    --rx                Continuous reception mode
+    --down              Downchirp generation/reception
     --log <file>        Activate CSV logging
     --help              Print this help message
 
@@ -102,18 +99,17 @@ pub fn parse_args() -> Result<Option<CliOptions>> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--sf" => config.sf = parse_arg(&arg, args.next())?,
             "--freq" => config.freq = parse_arg(&arg, args.next())?,
+            "--sf" => config.sf = parse_arg(&arg, args.next())?,
             "--power" => config.power = parse_arg(&arg, args.next())?,
-            "--boost" => config.boost = true,
             "--payload" => config.payload_len = parse_arg(&arg, args.next())?,
+            "--devid" => config.dev_id = parse_arg(&arg, args.next())?,
             "--wait" => config.wait = Duration::from_millis(parse_arg(&arg, args.next())?),
             "--nbpkt" => config.nb_pkt = parse_arg(&arg, args.next())?,
-            "--devid" => config.dev_id = parse_arg(&arg, args.next())?,
-            "--log" => config.log_file = Some(parse_arg(&arg, args.next())?),
             "--jammer" => config.mode = Mode::ContinuousJamming,
-            "--down" => config.down = true,
             "--rx" => config.mode = Mode::ContinuousReceive,
+            "--down" => config.down = true,
+            "--log" => config.log_file = Some(parse_arg(&arg, args.next())?),
             "--help" | "-h" => return Ok(None),
             other => return Err(format!("Unknown option: {other}").into()),
         }
