@@ -134,6 +134,7 @@ impl Logger {
                 tx_record.status,
                 payload_to_hex_str(tx_record.payload)
             )
+            .and_then(|()| w.flush())
             .unwrap_or_else(|e| eprintln!("Error writing data to log file: {e}"));
         }
     }
